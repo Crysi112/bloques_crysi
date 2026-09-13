@@ -92,7 +92,7 @@ r51_cab = crear_proteccion("51P", "51_Cab650", I_pickup=735.0, dial_tds=3.0, tip
 r51N_cab = crear_proteccion("51N", "51N_Cab650", I_pickup=150.0, dial_tds=3.0, tipo_curva="IEEE_EXTREMELY_INVERSE")
 r51_tr = crear_proteccion("51P", "51_Troncal", I_pickup=580.0, dial_tds=2.5, tipo_curva="IEEE_EXTREMELY_INVERSE")
 r51N_tr = crear_proteccion("51N", "51N_Troncal", I_pickup=95.0, dial_tds=2.0, tipo_curva="IEC_STANDARD_INVERSE")
-r51_671 = crear_proteccion("51P", "51_Acom671", I_pickup=230.0, dial_tds=1.5, tipo_curva="IEC_STANDARD_INVERSE")
+r51_671 = crear_proteccion("51P", "51_Acom671", I_pickup=230.0, dial_tds=1.5, tipo_curva="IEEE_VERY_INVERSE")
 r46_671 = crear_proteccion("46", "46_Acom671", I2_pickup=27.7, t_retardo=3.0)
 r51B_645 = crear_proteccion("51P", "51B_Ramal645", I_pickup=180.0, dial_tds=2.0, tipo_curva="IEEE_MODERATELY_INVERSE")
 r51C_645 = crear_proteccion("51P", "51C_Ramal645", I_pickup=85.0, dial_tds=2.0, tipo_curva="IEEE_MODERATELY_INVERSE")
