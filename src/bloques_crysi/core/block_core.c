@@ -1151,6 +1151,100 @@ static void update_rele86(BloqueC *bl, ModeloC *m){
   m->sig[bl->out_idx[0]]= b;
   if (bl->n_out>=2) m->sig[bl->out_idx[1]]= 1.0-b;
 }
+
+static void update_rele46(BloqueC *bl, ModeloC *m){
+  double h = m->dt;
+  double I2pu = bl->param[0], tdel = bl->param[1];
+  double u = (bl->n_in>=1 && bl->in_idx[0]>=0)? m->sig[bl->in_idx[0]]:0.0;
+  double pickup = (fabs(u) >= I2pu)? 1.0:0.0;
+  double tac = bl->state[0], trip = bl->state[1];
+  if (pickup > 0.5){ tac += h; if (tac >= tdel) trip = 1.0; }
+  else tac = 0.0;
+  bl->state[0]= tac; bl->state[1]= trip;
+  m->sig[bl->out_idx[0]]= trip;
+  if (bl->n_out>=2) m->sig[bl->out_idx[1]]= pickup;
+  if (bl->n_out>=3) m->sig[bl->out_idx[2]]= tac;
+}
+
+static void update_rele27(BloqueC *bl, ModeloC *m){
+  double h = m->dt;
+  double Vpu = bl->param[0], tdel = bl->param[1];
+  double u = (bl->n_in>=1 && bl->in_idx[0]>=0)? m->sig[bl->in_idx[0]]:0.0;
+  double pickup = (fabs(u) <= Vpu)? 1.0:0.0;
+  double tac = bl->state[0], trip = bl->state[1];
+  if (pickup > 0.5){ tac += h; if (tac >= tdel) trip = 1.0; }
+  else tac = 0.0;
+  bl->state[0]= tac; bl->state[1]= trip;
+  m->sig[bl->out_idx[0]]= trip;
+  if (bl->n_out>=2) m->sig[bl->out_idx[1]]= pickup;
+  if (bl->n_out>=3) m->sig[bl->out_idx[2]]= tac;
+}
+
+static void update_rele59(BloqueC *bl, ModeloC *m){
+  double h = m->dt;
+  double Vpu = bl->param[0], tdel = bl->param[1];
+  double u = (bl->n_in>=1 && bl->in_idx[0]>=0)? m->sig[bl->in_idx[0]]:0.0;
+  double pickup = (fabs(u) >= Vpu)? 1.0:0.0;
+  double tac = bl->state[0], trip = bl->state[1];
+  if (pickup > 0.5){ tac += h; if (tac >= tdel) trip = 1.0; }
+  else tac = 0.0;
+  bl->state[0]= tac; bl->state[1]= trip;
+  m->sig[bl->out_idx[0]]= trip;
+  if (bl->n_out>=2) m->sig[bl->out_idx[1]]= pickup;
+  if (bl->n_out>=3) m->sig[bl->out_idx[2]]= tac;
+}
+
+static void update_rele81(BloqueC *bl, ModeloC *m){
+  double h = m->dt;
+  double fpu = bl->param[0];
+  int modo = (int)bl->param[1];
+  double tdel = bl->param[2];
+  double u = (bl->n_in>=1 && bl->in_idx[0]>=0)? m->sig[bl->in_idx[0]]:0.0;
+  double pickup = 0.0;
+  if (modo == 0){ pickup = (u <= fpu)? 1.0:0.0; }
+  else { pickup = (u >= fpu)? 1.0:0.0; }
+  double tac = bl->state[0], trip = bl->state[1];
+  if (pickup > 0.5){ tac += h; if (tac >= tdel) trip = 1.0; }
+  else tac = 0.0;
+  bl->state[0]= tac; bl->state[1]= trip;
+  m->sig[bl->out_idx[0]]= trip;
+  if (bl->n_out>=2) m->sig[bl->out_idx[1]]= pickup;
+  if (bl->n_out>=3) m->sig[bl->out_idx[2]]= tac;
+}
+
+static void update_rele24(BloqueC *bl, ModeloC *m){
+  double h = m->dt;
+  double ratio_pu = bl->param[0], tdel = bl->param[1];
+  double u_v = (bl->n_in>=1 && bl->in_idx[0]>=0)? m->sig[bl->in_idx[0]]:0.0;
+  double u_f = (bl->n_in>=2 && bl->in_idx[1]>=0)? m->sig[bl->in_idx[1]]:1.0;
+  double ratio = (fabs(u_f) > 1e-6)? fabs(u_v / u_f): 0.0;
+  double pickup = (ratio >= ratio_pu)? 1.0:0.0;
+  double tac = bl->state[0], trip = bl->state[1];
+  if (pickup > 0.5){ tac += h; if (tac >= tdel) trip = 1.0; }
+  else tac = 0.0;
+  bl->state[0]= tac; bl->state[1]= trip;
+  m->sig[bl->out_idx[0]]= trip;
+  if (bl->n_out>=2) m->sig[bl->out_idx[1]]= pickup;
+  if (bl->n_out>=3) m->sig[bl->out_idx[2]]= tac;
+}
+
+static void rele49_deriv(BloqueC *bl, ModeloC *m, const double *x, double *dx){
+  double I_nom = bl->param[0], tau = bl->param[1];
+  double i = (bl->n_in>=1 && bl->in_idx[0]>=0)? m->sig[bl->in_idx[0]]:0.0;
+  double I_ratio = i / I_nom;
+  dx[0] = (I_ratio * I_ratio - x[0]) / tau;
+  dx[1] = 0.0;
+}
+
+static void rele49_out(BloqueC *bl, ModeloC *m, const double *x){
+  double theta_alarm = bl->param[2], theta_trip = bl->param[3];
+  double trip = (x[0] >= theta_trip)? 1.0:0.0;
+  double alarm = (x[0] >= theta_alarm)? 1.0:0.0;
+  m->sig[bl->out_idx[0]]= x[0];
+  m->sig[bl->out_idx[1]]= alarm;
+  m->sig[bl->out_idx[2]]= trip;
+}
+
 static void update_disyuntor52(BloqueC *bl, ModeloC *m){
   double h = m->dt;
   double tap = bl->param[0];
@@ -2187,6 +2281,25 @@ static void setup_block(BloqueC *bl, ModeloC *m){
       break;
     case OP_RELE_86:
       bl->update = update_rele86;
+      break;
+    case OP_RELE_46:
+      bl->update = update_rele46;
+      break;
+    case OP_RELE_27:
+      bl->update = update_rele27;
+      break;
+    case OP_RELE_59:
+      bl->update = update_rele59;
+      break;
+    case OP_RELE_81:
+      bl->update = update_rele81;
+      break;
+    case OP_RELE_24:
+      bl->update = update_rele24;
+      break;
+    case OP_RELE_49:
+      bl->deriv = rele49_deriv;
+      bl->out = rele49_out;
       break;
     case OP_DISYUNTOR_52:
       bl->update = update_disyuntor52;

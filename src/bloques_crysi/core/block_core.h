@@ -86,8 +86,16 @@ enum {
   OP_VCCS = 77,
   OP_RELE_50 = 78,
   OP_RELE_51 = 79,
+  OP_RELE_46 = 92,
+  OP_RELE_27 = 82,
+  OP_RELE_59 = 83,
+  OP_RELE_81 = 84,
+  OP_RELE_24 = 85,
+  OP_RELE_49 = 81,
   OP_DISYUNTOR_52 = 88,
   OP_RELE_86 = 89,
+  OP_RELE_79 = 90,
+  OP_RELE_25 = 91,
 };
 typedef struct ModeloC ModeloC;
 typedef struct BloqueC BloqueC;

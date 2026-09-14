@@ -4,6 +4,11 @@ Datos + factory crear_proteccion + modulo bloques_crysi.tcc.
 Sin funciones ni ciclos de calculo: todo lo reusable vive en la libreria.
 """
 
+import sys
+# Ensure we use the correct bloques_crysi (worktree)
+sys.path = [p for p in sys.path if 'bloques_crysi' not in p]
+sys.path.insert(0, 'C:/Users/CRYSI/Documents/bloques_crysi_c/src')
+
 import cmath
 import math
 from pathlib import Path
