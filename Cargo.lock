@@ -176,6 +176,7 @@ version = "0.3.0"
 dependencies = [
  "serde_json",
  "thiserror 2.0.21",
+ "uuid",
 ]
 
 [[package]]

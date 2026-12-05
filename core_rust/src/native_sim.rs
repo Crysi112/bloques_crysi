@@ -142,11 +142,15 @@ impl NativeSimulator {
         
         // Map block UUID to block index
         let mut block_id_to_idx = HashMap::new();
+        // Map block index -> port UUID -> port index
+        let mut block_port_uuid_to_idx: Vec<HashMap<String, usize>> = Vec::new();
+        // Track number of input ports per block (for GUI port index -> block port index conversion)
+        let mut block_num_input_ports: Vec<usize> = Vec::new();
         let mut block_names = Vec::new();
         let mut scope_indices = Vec::new();
         let mut signal_counter = 0;
         
-        // First pass: create all blocks
+        // First pass: create all blocks and build port UUID mappings
         for (idx, block) in blocks.iter().enumerate() {
             let block_type = block.get("block_type").or_else(|| block.get("tipo"))
                 .and_then(|v| v.as_str())
@@ -164,6 +168,26 @@ impl NativeSimulator {
             let block_id = block.get("id").and_then(|v| v.as_str()).unwrap_or("");
             block_id_to_idx.insert(block_id.to_string(), idx);
             block_names.push(name.to_string());
+            
+            // Build port UUID -> port index mapping from the block's ports array
+            // Also count input ports for index conversion
+            let mut port_uuid_to_idx = HashMap::new();
+            let mut num_input_ports = 0;
+            if let Some(ports) = block.get("ports").and_then(|v| v.as_array()) {
+                for (port_idx, port) in ports.iter().enumerate() {
+                    if let Some(port_id) = port.get("id").and_then(|v| v.as_str()) {
+                        port_uuid_to_idx.insert(port_id.to_string(), port_idx);
+                    }
+                    // Count input ports for index conversion
+                    if let Some(dir) = port.get("dir").and_then(|v| v.as_str()) {
+                        if dir == "Input" {
+                            num_input_ports += 1;
+                        }
+                    }
+                }
+            }
+            block_port_uuid_to_idx.push(port_uuid_to_idx);
+            block_num_input_ports.push(num_input_ports);
             
             // Create block based on type
             let (op, n_in, n_out, n_state, param_vec) = Self::block_type_to_rust(block_type, &params)?;
@@ -201,47 +225,86 @@ impl NativeSimulator {
         // Resize signal array
         modelo.sig = vec![0.0; signal_counter];
         
-        // Second pass: connect blocks by matching signal indices
+        // Second pass: connect blocks using port UUID to index mapping (GUI format) 
+        // or numeric port indices (legacy/test format)
         for conn in connections {
             let from_block = conn.get("from_block").or_else(|| conn.get("de"))
                 .and_then(|v| v.as_str())
                 .ok_or_else(|| SimError::InvalidParameter("Connection missing 'from_block'".into()))?;
-            let from_port_val = conn.get("from_port").or_else(|| conn.get("de"))
-                .ok_or_else(|| SimError::InvalidParameter("Connection missing 'from_port'".into()))?;
-            let from_port = if let Some(s) = from_port_val.as_str() {
-                s
-            } else if let Some(n) = from_port_val.as_u64() {
-                &n.to_string()
-            } else {
-                return Err(SimError::InvalidParameter("Connection 'from_port' must be string or number".into()));
-            };
             let to_block = conn.get("to_block").or_else(|| conn.get("a"))
                 .and_then(|v| v.as_str())
                 .ok_or_else(|| SimError::InvalidParameter("Connection missing 'to_block'".into()))?;
-            let to_port_val = conn.get("to_port").or_else(|| conn.get("a"))
-                .ok_or_else(|| SimError::InvalidParameter("Connection missing 'to_port'".into()))?;
-            let to_port = if let Some(s) = to_port_val.as_str() {
-                s
-            } else if let Some(n) = to_port_val.as_u64() {
-                &n.to_string()
-            } else {
-                return Err(SimError::InvalidParameter("Connection 'to_port' must be string or number".into()));
-            };
             
             let from_idx = block_id_to_idx.get(from_block).ok_or_else(|| SimError::InvalidParameter(format!("From block '{}' not found", from_block)))?;
             let to_idx = block_id_to_idx.get(to_block).ok_or_else(|| SimError::InvalidParameter(format!("To block '{}' not found", to_block)))?;
             
-            // Find the signal indices for these ports
-            let from_port_idx = from_port.parse::<usize>().unwrap_or(0);
-            let to_port_idx = to_port.parse::<usize>().unwrap_or(0);
+            // Try to get port as UUID (GUI format) first, then as number (legacy/test format)
+            let from_port_val = conn.get("from_port").or_else(|| conn.get("de"))
+                .ok_or_else(|| SimError::InvalidParameter("Connection missing 'from_port'".into()))?;
+            let to_port_val = conn.get("to_port").or_else(|| conn.get("a"))
+                .ok_or_else(|| SimError::InvalidParameter("Connection missing 'to_port'".into()))?;
+            
+            // Determine port index for from_block and track format
+            let (from_port_idx, from_is_gui) = if let Some(port_uuid) = from_port_val.as_str() {
+                // GUI format: UUID string
+                let idx = *block_port_uuid_to_idx[*from_idx].get(port_uuid)
+                    .ok_or_else(|| SimError::InvalidParameter(format!("From port '{}' not found on block '{}'", port_uuid, from_block)))?;
+                (idx, true)
+            } else if let Some(port_num) = from_port_val.as_u64() {
+                // Legacy/test format: numeric index (already block port index)
+                (port_num as usize, false)
+            } else {
+                return Err(SimError::InvalidParameter("Connection 'from_port' must be string (UUID) or number".into()));
+            };
+            
+            // Determine port index for to_block and track format
+            let (to_port_idx, to_is_gui) = if let Some(port_uuid) = to_port_val.as_str() {
+                // GUI format: UUID string
+                let idx = *block_port_uuid_to_idx[*to_idx].get(port_uuid)
+                    .ok_or_else(|| SimError::InvalidParameter(format!("To port '{}' not found on block '{}'", port_uuid, to_block)))?;
+                (idx, true)
+            } else if let Some(port_num) = to_port_val.as_u64() {
+                // Legacy/test format: numeric index (already block port index)
+                (port_num as usize, false)
+            } else {
+                return Err(SimError::InvalidParameter("Connection 'to_port' must be string (UUID) or number".into()));
+            };
+            
+            // Convert GUI port index to block port index (only for GUI format)
+            // GUI ports array includes both inputs and outputs; block only has separate in_idx/out_idx
+            let from_output_idx = if from_is_gui {
+                let from_num_inputs = block_num_input_ports[*from_idx];
+                if from_port_idx >= from_num_inputs {
+                    from_port_idx - from_num_inputs
+                } else {
+                    // This is an input port on the source block - invalid for output connection
+                    continue;
+                }
+            } else {
+                // Legacy format: from_port_idx is already the output port index
+                from_port_idx
+            };
+            
+            let to_input_idx = if to_is_gui {
+                let to_num_inputs = block_num_input_ports[*to_idx];
+                if to_port_idx < to_num_inputs {
+                    to_port_idx
+                } else {
+                    // This is an output port on the target block - invalid for input connection
+                    continue;
+                }
+            } else {
+                // Legacy format: to_port_idx is already the input port index
+                to_port_idx
+            };
             
             // Update the signal indices to connect blocks
             if let Some(from_bloque) = modelo.bloques.get(*from_idx) {
-                if from_port_idx < from_bloque.out_idx.len() {
-                    let source_sig = from_bloque.out_idx[from_port_idx] as usize;
+                if from_output_idx < from_bloque.out_idx.len() {
+                    let source_sig = from_bloque.out_idx[from_output_idx] as usize;
                     if let Some(to_bloque) = modelo.bloques.get_mut(*to_idx) {
-                        if to_port_idx < to_bloque.in_idx.len() {
-                            to_bloque.in_idx[to_port_idx] = source_sig as i64;
+                        if to_input_idx < to_bloque.in_idx.len() {
+                            to_bloque.in_idx[to_input_idx] = source_sig as i64;
                         }
                     }
                 }
