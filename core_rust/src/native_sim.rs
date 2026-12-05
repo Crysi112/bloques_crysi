@@ -166,12 +166,13 @@ impl NativeSimulator {
             // Create block based on type
             let (op, n_in, n_out, n_state, param_vec) = Self::block_type_to_rust(block_type, &params)?;
             
+            // Pre-allocate in_idx/out_idx with correct size to avoid index out of bounds
             let mut bloque = Bloque::new(
                 op,
                 n_in,
-                vec![], // in_idx will be set after connections
+                vec![-1; n_in], // in_idx initialized with -1 sentinel
                 n_out,
-                vec![], // out_idx will be set after connections
+                vec![-1; n_out], // out_idx initialized with -1 sentinel
                 param_vec.len(),
                 param_vec,
                 n_state,
@@ -720,24 +721,35 @@ impl NativeSimulator {
         let n_alg = self.graph.alg_blocks.len();
         if n_alg == 0 { return; }
 
-        let mut x_old = vec![0.0; n_alg];
-        let mut x_new = vec![0.0; n_alg];
+        // Filter out algebraic blocks that don't have outputs (defensive)
+        let valid_alg_blocks: Vec<usize> = self.graph.alg_blocks.iter()
+            .filter(|&&idx| {
+                let b = &self.modelo.bloques[idx];
+                b.n_out > 0 && !b.out_idx.is_empty()
+            })
+            .copied()
+            .collect();
+        
+        if valid_alg_blocks.is_empty() { return; }
+
+        let mut x_old = vec![0.0; valid_alg_blocks.len()];
+        let mut x_new = vec![0.0; valid_alg_blocks.len()];
 
         // Initial guess
-        for (i, &idx) in self.graph.alg_blocks.iter().enumerate() {
+        for (i, &idx) in valid_alg_blocks.iter().enumerate() {
             let out_idx = self.modelo.bloques[idx].out_idx[0] as usize;
             x_old[i] = self.modelo.sig[out_idx];
         }
 
         for _iter in 0..self.modelo.max_iter {
             // Evaluate algebraic blocks
-            for &idx in &self.graph.alg_blocks {
+            for &idx in &valid_alg_blocks {
                 self.modelo.bloques[idx].eval_estatico(&mut self.modelo.sig, self.modelo.t, self.modelo.dt);
             }
 
             // Check convergence
             let mut max_diff = 0.0;
-            for (i, &idx) in self.graph.alg_blocks.iter().enumerate() {
+            for (i, &idx) in valid_alg_blocks.iter().enumerate() {
                 let out_idx = self.modelo.bloques[idx].out_idx[0] as usize;
                 x_new[i] = self.modelo.sig[out_idx];
                 let diff = (x_new[i] - x_old[i]).abs();
@@ -749,7 +761,7 @@ impl NativeSimulator {
             }
 
             // Relaxation
-            for (i, &idx) in self.graph.alg_blocks.iter().enumerate() {
+            for (i, &idx) in valid_alg_blocks.iter().enumerate() {
                 let out_idx = self.modelo.bloques[idx].out_idx[0] as usize;
                 self.modelo.sig[out_idx] = x_old[i] + self.modelo.w_opt * (x_new[i] - x_old[i]);
                 x_old[i] = self.modelo.sig[out_idx];

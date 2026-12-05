@@ -719,3 +719,79 @@ pub enum SimError {
 /// Result type for simulation operations
 pub type SimResult<T> = Result<T, SimError>;
 
+#[cfg(test)]
+mod tests {
+    use super::{NativeSimulator, SimConfig};
+
+    #[test]
+    fn test_boost_converter_with_scope() {
+        // Test case that reproduces the panic at native_sim.rs:191
+        // Boost converter with Scope - this used to panic with "index out of bounds: the len is 0 but the index is 0"
+        let model_json = r#"{
+            "blocks": [
+                {"id": "vin", "block_type": "Constant", "name": "Vin", "params": {"value": 12.0}},
+                {"id": "duty", "block_type": "Constant", "name": "Duty", "params": {"value": 0.5}},
+                {"id": "boost", "block_type": "BoostConverter", "name": "Boost", "params": {"L": 0.0022, "C": 0.00022, "R": 20.0, "fsw": 2000.0}},
+                {"id": "scope_v", "block_type": "Scope", "name": "Vout", "params": {}},
+                {"id": "scope_i", "block_type": "Scope", "name": "Iin", "params": {}}
+            ],
+            "connections": [
+                {"from_block": "vin", "from_port": 0, "to_block": "boost", "to_port": 0},
+                {"from_block": "duty", "from_port": 0, "to_block": "boost", "to_port": 1},
+                {"from_block": "boost", "from_port": 2, "to_block": "scope_v", "to_port": 0},
+                {"from_block": "boost", "from_port": 3, "to_block": "scope_i", "to_port": 0}
+            ]
+        }"#;
+
+        let config = SimConfig {
+            dt: 1e-6,
+            t_final: 2.0,
+            method: 0,
+            num_samples: Some(2001),
+            record_scopes: true,
+        };
+
+        let mut simulator = NativeSimulator::from_gui_model(model_json, config)
+            .expect("Failed to create simulator from Boost converter model");
+        
+        let result = simulator.run();
+        
+        // Verify we got results
+        assert!(!result.time.is_empty(), "Time vector should not be empty");
+        assert!(result.signals.contains_key("Vout"), "Should have Vout signal");
+        assert!(result.signals.contains_key("Iin"), "Should have Iin signal");
+        assert_eq!(result.time.len(), result.signals["Vout"].len(), "Time and signal lengths should match");
+    }
+
+    #[test]
+    fn test_empty_diagram() {
+        // Test with empty diagram - should fail gracefully
+        let model_json = r#"{
+            "blocks": [],
+            "connections": []
+        }"#;
+
+        let config = SimConfig::default();
+        let result = NativeSimulator::from_gui_model(model_json, config);
+        assert!(result.is_err(), "Empty diagram should return error");
+    }
+
+    #[test]
+    fn test_scope_with_no_inputs() {
+        // Test Scope with no connections - should not panic
+        let model_json = r#"{
+            "blocks": [
+                {"id": "scope", "block_type": "Scope", "name": "Scope1", "params": {}}
+            ],
+            "connections": []
+        }"#;
+
+        let config = SimConfig::default();
+        let mut simulator = NativeSimulator::from_gui_model(model_json, config)
+            .expect("Failed to create simulator");
+        
+        let result = simulator.run();
+        assert!(!result.time.is_empty(), "Should have time data even with unconnected scope");
+    }
+}
+
