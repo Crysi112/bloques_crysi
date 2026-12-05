@@ -81,6 +81,7 @@ pub struct NativeSimulator {
     config: SimConfig,
     control: Arc<SimControl>,
     flat_states: Vec<f64>, // Pre-allocated flat state array
+    deriv_buffers: Vec<Vec<f64>>, // Pre-allocated derivative buffers per block
 }
 
 impl NativeSimulator {
@@ -110,6 +111,11 @@ impl NativeSimulator {
         // Pre-allocate flat state array
         let flat_states = vec![0.0; graph.n_states];
         
+        // Pre-allocate derivative buffers for each block
+        let deriv_buffers: Vec<Vec<f64>> = modelo.bloques.iter()
+            .map(|b| vec![0.0; b.n_state])
+            .collect();
+        
         let n_steps = (config.t_final / config.dt).ceil() as usize;
         let control = Arc::new(SimControl::new(n_steps));
         
@@ -120,6 +126,7 @@ impl NativeSimulator {
             config,
             control,
             flat_states,
+            deriv_buffers,
         })
     }
     
@@ -142,6 +149,7 @@ impl NativeSimulator {
         
         // Map block UUID to block index
         let mut block_id_to_idx = HashMap::new();
+        let mut block_names = Vec::new(); // Track block names by index
         let mut scope_indices = Vec::new();
         let mut signal_counter = 0;
         
@@ -162,6 +170,7 @@ impl NativeSimulator {
             
             let block_id = block.get("id").and_then(|v| v.as_str()).unwrap_or("");
             block_id_to_idx.insert(block_id.to_string(), idx);
+            block_names.push(name.to_string());
             
             // Create block based on type
             let (op, n_in, n_out, n_state, param_vec) = Self::block_type_to_rust(block_type, &params)?;
@@ -192,14 +201,6 @@ impl NativeSimulator {
                 bloque.out_idx[i] = (out_start + i) as i64;
             }
             signal_counter += n_out;
-            
-            // Track scope signal indices
-            if block_type == "Scope" {
-                // Scope has 1 input, record that signal
-                if n_in > 0 {
-                    scope_indices.push((name.to_string(), bloque.in_idx[0] as usize));
-                }
-            }
             
             modelo.add_bloque(bloque);
         }
@@ -250,6 +251,16 @@ impl NativeSimulator {
                             to_bloque.in_idx[to_port_idx] = source_sig as i64;
                         }
                     }
+                }
+            }
+        }
+        
+        // Third pass: capture scope signal indices AFTER connections are wired
+        for (idx, bloque) in modelo.bloques.iter().enumerate() {
+            // Check if this block is a Scope (OpCode::Gain used as pass-through for Scope)
+            if bloque.op == OpCode::Gain && bloque.param.len() == 1 && bloque.param[0] == 1.0 && bloque.n_in == 1 && bloque.n_out == 1 {
+                if bloque.in_idx[0] >= 0 && idx < block_names.len() {
+                    scope_indices.push((block_names[idx].clone(), bloque.in_idx[0] as usize));
                 }
             }
         }
@@ -461,6 +472,10 @@ impl NativeSimulator {
         // Initialize simulation (run Init phase)
         self.run_phase(ExecPhase::Init);
         
+        // Check if model has PWM blocks
+        let has_pwm = !self.graph.pwm_blocks.is_empty();
+        let mut pwm_events_buf = Vec::new(); // Pre-allocated buffer
+        
         // Main simulation loop
         for step in 0..n_steps {
             if self.control.is_cancelled() {
@@ -470,8 +485,13 @@ impl NativeSimulator {
             let t = self.modelo.t;
             let dt = self.config.dt;
             
-            // Detect PWM events within this step
-            let pwm_events = detect_pwm_events(&self.modelo, &self.graph, t, dt);
+            // Detect PWM events within this step (only if model has PWM blocks)
+            if has_pwm {
+                detect_pwm_events(&self.modelo, &self.graph, t, dt, &mut pwm_events_buf);
+            } else {
+                pwm_events_buf.clear();
+            }
+            let pwm_events = &pwm_events_buf;
             
             if pwm_events.is_empty() {
                 // No PWM events - single step
@@ -517,9 +537,8 @@ impl NativeSimulator {
             }
         }
         
-        // Build time vector
-        let time_len = scope_buffers.first().map(|b| b.len()).unwrap_or(0).min(record_steps);
-        let time: Vec<f64> = (0..time_len)
+        // Build time vector (always, based on record_steps)
+        let time: Vec<f64> = (0..record_steps)
             .map(|i| i as f64 * self.config.t_final / (record_steps - 1).max(1) as f64)
             .collect();
         
@@ -563,29 +582,36 @@ impl NativeSimulator {
     
     /// Run a specific phase for all blocks in order
     fn run_phase(&mut self, phase: ExecPhase) {
-        for step in &self.graph.exec_steps {
-            if step.phase == phase {
-                let bloque = &mut self.modelo.bloques[step.block_idx];
-                match phase {
-                    ExecPhase::Init => bloque.init(&mut self.modelo.sig, self.modelo.t, self.modelo.dt),
-                    ExecPhase::StaticEval => bloque.eval_estatico(&mut self.modelo.sig, self.modelo.t, self.modelo.dt),
-                    ExecPhase::Deriv => {
-                        if bloque.n_state > 0 {
-                            let state_slice = self.graph.block_state_slice(&mut self.flat_states, step.block_idx);
-                            let mut dx = vec![0.0; bloque.n_state];
-                            bloque.deriv(&mut self.modelo.sig, self.modelo.t, self.modelo.dt, state_slice, &mut dx);
-                            // Store dx for integration (we'll use it in integrate_euler/rk4)
-                            // For now, just update the state directly (Euler-like)
-                            for (i, &dx_val) in dx.iter().enumerate() {
-                                state_slice[i] += self.modelo.dt * dx_val;
-                            }
+        let block_indices = match phase {
+            ExecPhase::Init => &self.graph.init_steps,
+            ExecPhase::StaticEval => &self.graph.static_eval_steps,
+            ExecPhase::Deriv => &self.graph.deriv_steps,
+            ExecPhase::Update => &self.graph.update_steps,
+            ExecPhase::Out => &self.graph.out_steps,
+        };
+        
+        for &idx in block_indices {
+            let bloque = &mut self.modelo.bloques[idx];
+            match phase {
+                ExecPhase::Init => bloque.init(&mut self.modelo.sig, self.modelo.t, self.modelo.dt),
+                ExecPhase::StaticEval => bloque.eval_estatico(&mut self.modelo.sig, self.modelo.t, self.modelo.dt),
+                ExecPhase::Deriv => {
+                    if bloque.n_state > 0 {
+                        let state_slice = self.graph.block_state_slice(&mut self.flat_states, idx);
+                        let dx = &mut self.deriv_buffers[idx];
+                        dx.fill(0.0);
+                        bloque.deriv(&mut self.modelo.sig, self.modelo.t, self.modelo.dt, state_slice, dx);
+                        // Store dx for integration (we'll use it in integrate_euler/rk4)
+                        // For now, just update the state directly (Euler-like)
+                        for (i, &dx_val) in dx.iter().enumerate() {
+                            state_slice[i] += self.modelo.dt * dx_val;
                         }
                     }
-                    ExecPhase::Update => bloque.update(&mut self.modelo.sig, self.modelo.t, self.modelo.dt),
-                    ExecPhase::Out => {
-                        let state_slice = self.graph.block_state_slice_const(&self.flat_states, step.block_idx);
-                        bloque.out(&mut self.modelo.sig, self.modelo.t, self.modelo.dt, state_slice);
-                    }
+                }
+                ExecPhase::Update => bloque.update(&mut self.modelo.sig, self.modelo.t, self.modelo.dt),
+                ExecPhase::Out => {
+                    let state_slice = self.graph.block_state_slice_const(&self.flat_states, idx);
+                    bloque.out(&mut self.modelo.sig, self.modelo.t, self.modelo.dt, state_slice);
                 }
             }
         }
@@ -599,8 +625,9 @@ impl NativeSimulator {
         for &idx in &self.graph.continuous_blocks {
             let bloque = &mut self.modelo.bloques[idx];
             let state_slice = self.graph.block_state_slice(&mut self.flat_states, idx);
-            let mut dx = vec![0.0; bloque.n_state];
-            bloque.deriv(&mut self.modelo.sig, self.modelo.t, self.modelo.dt, state_slice, &mut dx);
+            let dx = &mut self.deriv_buffers[idx];
+            dx.fill(0.0);
+            bloque.deriv(&mut self.modelo.sig, self.modelo.t, self.modelo.dt, state_slice, dx);
             
             // Update states in flat array
             for (i, &dx_val) in dx.iter().enumerate() {
@@ -608,8 +635,7 @@ impl NativeSimulator {
             }
         }
         
-        // Sync back to block states
-        self.sync_flat_to_states();
+        // NOTE: sync_flat_to_states is called by simulation_step after integration
     }
     
     /// RK4 integration using flat state array
@@ -772,7 +798,7 @@ impl NativeSimulator {
     }
     
     /// Apply PWM state change to block
-    fn apply_pwm_event(&mut self, event: PwmEvent) {
+    fn apply_pwm_event(&mut self, event: &PwmEvent) {
         let bloque = &mut self.modelo.bloques[event.block_idx];
         match bloque.op {
             OpCode::PotBuck | OpCode::PotBoost | OpCode::PotBuckBoost => {

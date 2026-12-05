@@ -27,8 +27,14 @@ pub struct ExecStep {
 pub struct CompiledGraph {
     /// Blocks in topological execution order
     pub exec_order: Vec<usize>,
-    /// All execution steps in order (phase-ordered)
+    /// All execution steps in order (phase-ordered) - kept for compatibility
     pub exec_steps: Vec<ExecStep>,
+    /// Execution steps grouped by phase for fast iteration
+    pub init_steps: Vec<usize>,
+    pub static_eval_steps: Vec<usize>,
+    pub deriv_steps: Vec<usize>,
+    pub update_steps: Vec<usize>,
+    pub out_steps: Vec<usize>,
     /// Total number of signals
     pub n_signals: usize,
     /// Total number of continuous states
@@ -161,33 +167,48 @@ impl CompiledGraph {
         let mut exec_steps = Vec::new();
         
         // Init phase
+        let mut init_steps = Vec::new();
         for &idx in &exec_order {
             exec_steps.push(ExecStep { block_idx: idx, phase: ExecPhase::Init });
+            init_steps.push(idx);
         }
         
         // StaticEval phase
+        let mut static_eval_steps = Vec::new();
         for &idx in &exec_order {
             exec_steps.push(ExecStep { block_idx: idx, phase: ExecPhase::StaticEval });
+            static_eval_steps.push(idx);
         }
         
         // Deriv phase (only continuous blocks)
+        let mut deriv_steps = Vec::new();
         for &idx in &continuous_blocks {
             exec_steps.push(ExecStep { block_idx: idx, phase: ExecPhase::Deriv });
+            deriv_steps.push(idx);
         }
         
         // Update phase (discrete blocks)
+        let mut update_steps = Vec::new();
         for &idx in &discrete_blocks {
             exec_steps.push(ExecStep { block_idx: idx, phase: ExecPhase::Update });
+            update_steps.push(idx);
         }
         
         // Out phase
+        let mut out_steps = Vec::new();
         for &idx in &exec_order {
             exec_steps.push(ExecStep { block_idx: idx, phase: ExecPhase::Out });
+            out_steps.push(idx);
         }
 
         Ok(Self {
             exec_order,
             exec_steps,
+            init_steps,
+            static_eval_steps,
+            deriv_steps,
+            update_steps,
+            out_steps,
             n_signals,
             n_states,
             state_offsets,
@@ -229,8 +250,9 @@ pub fn detect_pwm_events(
     graph: &CompiledGraph,
     t: f64,
     dt: f64,
-) -> Vec<PwmEvent> {
-    let mut events = Vec::new();
+    events: &mut Vec<PwmEvent>,
+) {
+    events.clear();
     
     for &block_idx in &graph.pwm_blocks {
         let bloque = &modelo.bloques[block_idx];
@@ -305,5 +327,4 @@ pub fn detect_pwm_events(
     
     // Sort events by time
     events.sort_by(|a, b| a.switch_time.partial_cmp(&b.switch_time).unwrap());
-    events
 }

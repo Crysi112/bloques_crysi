@@ -738,8 +738,8 @@ mod tests {
             "connections": [
                 {"from_block": "vin", "from_port": 0, "to_block": "boost", "to_port": 0},
                 {"from_block": "duty", "from_port": 0, "to_block": "boost", "to_port": 1},
-                {"from_block": "boost", "from_port": 2, "to_block": "scope_v", "to_port": 0},
-                {"from_block": "boost", "from_port": 3, "to_block": "scope_i", "to_port": 0}
+                {"from_block": "boost", "from_port": 0, "to_block": "scope_v", "to_port": 0},
+                {"from_block": "boost", "from_port": 1, "to_block": "scope_i", "to_port": 0}
             ]
         }"#;
 
@@ -761,6 +761,18 @@ mod tests {
         assert!(result.signals.contains_key("Vout"), "Should have Vout signal");
         assert!(result.signals.contains_key("Iin"), "Should have Iin signal");
         assert_eq!(result.time.len(), result.signals["Vout"].len(), "Time and signal lengths should match");
+        
+        // Numerical verification: Vout should approach Vin/(1-D) = 12/(1-0.5) = 24V
+        let vout = &result.signals["Vout"];
+        let vout_max = vout.iter().copied().fold(f64::NEG_INFINITY, f64::max);
+        let vout_final = vout.last().copied().unwrap_or(0.0);
+        assert!(vout_max > 1.0, "Vout should have non-zero values, max={}", vout_max);
+        assert!((vout_final - 24.0).abs() < 5.0, "Vout final ≈ 24V (Vin/(1-D)), got {}", vout_final);
+        
+        // Iin should be non-zero
+        let iin = &result.signals["Iin"];
+        let iin_max = iin.iter().copied().fold(f64::NEG_INFINITY, f64::max);
+        assert!(iin_max > 0.1, "Iin should have non-zero values, max={}", iin_max);
     }
 
     #[test]
