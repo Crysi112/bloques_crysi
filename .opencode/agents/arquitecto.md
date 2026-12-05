@@ -1,7 +1,7 @@
 ﻿---
 description: Diagnostica causa raíz y diseña planes mínimos de intervención.
 mode: subagent
-model: opencode/mimo-v2.6-flash-free
+model: nim/nvidia/nemotron-3-ultra-550b-a55b
 permission:
   edit: deny
   bash: deny

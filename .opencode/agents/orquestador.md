@@ -1,7 +1,7 @@
 ﻿---
 description: Coordina al equipo minimizando llamadas y tokens entre agentes.
 mode: primary
-model: opencode/nemotron-3.5-lightning-free
+model: nim/nvidia/nemotron-3-ultra-550b-a55b
 permission:
   edit: deny
   bash: deny

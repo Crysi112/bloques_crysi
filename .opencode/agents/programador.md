@@ -1,7 +1,7 @@
 ---
 description: Implementa cambios mínimos y ejecuta pruebas.
 mode: subagent
-model: opencode/deepseek-v4.1-flash-free#low
+model: nim/nvidia/nemotron-3-ultra-550b-a55b
 permissions:
   - action: edit
     resource: "*"

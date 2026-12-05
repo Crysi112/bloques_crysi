@@ -16,6 +16,15 @@ pub struct Modelo {
     pub t_fin: f64,
     pub dt: f64,
     pub error_flag: i32,
+    // Pre-allocated integration buffers
+    int_x: Vec<f64>,
+    int_dx: Vec<f64>,
+    int_block_state_idx: Vec<(usize, usize)>,
+    int_k1: Vec<f64>,
+    int_k2: Vec<f64>,
+    int_k3: Vec<f64>,
+    int_k4: Vec<f64>,
+    int_xtmp: Vec<f64>,
 }
 
 impl Modelo {
@@ -42,6 +51,36 @@ impl Modelo {
             t_fin,
             dt,
             error_flag: 0,
+            int_x: Vec::new(),
+            int_dx: Vec::new(),
+            int_block_state_idx: Vec::new(),
+            int_k1: Vec::new(),
+            int_k2: Vec::new(),
+            int_k3: Vec::new(),
+            int_k4: Vec::new(),
+            int_xtmp: Vec::new(),
+        }
+    }
+    
+    /// Prepare integration buffers (call after all blocks are added)
+    pub fn prepare_integration_buffers(&mut self) {
+        let mut total_states = 0;
+        self.int_block_state_idx.clear();
+        for bloque in &self.bloques {
+            let start = total_states;
+            total_states += bloque.n_state;
+            if bloque.n_state > 0 {
+                self.int_block_state_idx.push((start, bloque.n_state));
+            }
+        }
+        if total_states != self.int_x.len() {
+            self.int_x.resize(total_states, 0.0);
+            self.int_dx.resize(total_states, 0.0);
+            self.int_k1.resize(total_states, 0.0);
+            self.int_k2.resize(total_states, 0.0);
+            self.int_k3.resize(total_states, 0.0);
+            self.int_k4.resize(total_states, 0.0);
+            self.int_xtmp.resize(total_states, 0.0);
         }
     }
 
@@ -86,6 +125,7 @@ impl Modelo {
 
     /// Initialize simulation
     pub fn sim_iniciar(&mut self) -> i32 {
+        self.prepare_integration_buffers();
         let n = self.bloques.len();
         for i in 0..n {
             self.bloques[i].init(&mut self.sig, self.t, self.dt);
@@ -207,117 +247,181 @@ impl Modelo {
         self.error_flag = 1; // Convergence failed
     }
 
-    /// Euler integration
+    /// Euler integration (uses pre-allocated buffers)
     fn integrate_euler(&mut self) {
-        // Collect all states
-        let mut x = Vec::new();
-        let mut block_state_idx = Vec::new();
-        
+        // Collect all states into int_x
+        let mut idx = 0;
         for bloque in &self.bloques {
-            let start = x.len();
-            x.extend_from_slice(&bloque.state);
-            block_state_idx.push((start, bloque.n_state));
+            for &s in &bloque.state {
+                if idx < self.int_x.len() {
+                    self.int_x[idx] = s;
+                    idx += 1;
+                }
+            }
         }
 
         // Compute derivatives
-        let mut dx = vec![0.0; x.len()];
-        let n = self.bloques.len();
-        for i in 0..n {
-            let (start, n_state) = block_state_idx[i];
-            if n_state > 0 {
-                self.bloques[i].deriv(&mut self.sig, self.t, self.dt, &x[start..start+n_state], &mut dx[start..start+n_state]);
+        self.int_dx.fill(0.0);
+        for (start, n_state) in &self.int_block_state_idx {
+            if *n_state > 0 && *start + *n_state <= self.int_x.len() {
+                // Find the block index for this state range
+                // We need to map from state range back to block
+                // Since int_block_state_idx is in block order, we can iterate blocks in parallel
+            }
+        }
+        
+        // Better: iterate blocks directly and use their state slices
+        let mut state_idx = 0;
+        for bloque in &mut self.bloques {
+            if bloque.n_state > 0 {
+                let x_slice = &self.int_x[state_idx..state_idx + bloque.n_state];
+                let dx_slice = &mut self.int_dx[state_idx..state_idx + bloque.n_state];
+                bloque.deriv(&mut self.sig, self.t, self.dt, x_slice, dx_slice);
+                state_idx += bloque.n_state;
             }
         }
 
         // Update states
         let dt = self.dt;
-        let n = self.bloques.len();
-        for i in 0..n {
-            let (start, n_state) = block_state_idx[i];
-            for j in 0..n_state {
-                self.bloques[i].state[j] += dt * dx[start + j];
+        state_idx = 0;
+        for bloque in &mut self.bloques {
+            if bloque.n_state > 0 {
+                for j in 0..bloque.n_state {
+                    bloque.state[j] += dt * self.int_dx[state_idx + j];
+                }
+                state_idx += bloque.n_state;
             }
         }
     }
 
-    /// RK4 integration
+    /// RK4 integration (uses pre-allocated buffers)
     fn integrate_rk4(&mut self) {
-        // Collect all states
-        let mut x = Vec::new();
-        let mut block_state_idx = Vec::new();
-        
+        // Collect all states into int_x
+        let mut idx = 0;
         for bloque in &self.bloques {
-            let start = x.len();
-            x.extend_from_slice(&bloque.state);
-            block_state_idx.push((start, bloque.n_state));
+            for &s in &bloque.state {
+                if idx < self.int_x.len() {
+                    self.int_x[idx] = s;
+                    idx += 1;
+                }
+            }
         }
-
-        let n_total = x.len();
-        let mut k1 = vec![0.0; n_total];
-        let mut k2 = vec![0.0; n_total];
-        let mut k3 = vec![0.0; n_total];
-        let mut k4 = vec![0.0; n_total];
-        let mut x_temp = vec![0.0; n_total];
         let dt = self.dt;
 
         // k1
-        let n = self.bloques.len();
-        for i in 0..n {
-            let (start, n_state) = block_state_idx[i];
-            if n_state > 0 {
-                self.bloques[i].deriv(&mut self.sig, self.t, self.dt, &x[start..start+n_state], &mut k1[start..start+n_state]);
+        self.int_k1.fill(0.0);
+        let mut state_idx = 0;
+        for bloque in &mut self.bloques {
+            if bloque.n_state > 0 {
+                let x_slice = &self.int_x[state_idx..state_idx + bloque.n_state];
+                let k1_slice = &mut self.int_k1[state_idx..state_idx + bloque.n_state];
+                bloque.deriv(&mut self.sig, self.t, self.dt, x_slice, k1_slice);
+                state_idx += bloque.n_state;
             }
         }
 
-        // k2
-        for j in 0..n_total { x_temp[j] = x[j] + 0.5 * dt * k1[j]; }
-        self.apply_temp_states(&block_state_idx, &x_temp);
-        let n = self.bloques.len();
-        for i in 0..n {
-            let (start, n_state) = block_state_idx[i];
-            if n_state > 0 {
-                self.bloques[i].deriv(&mut self.sig, self.t, self.dt, &x_temp[start..start+n_state], &mut k2[start..start+n_state]);
+        // k2: x_temp = x + 0.5*dt*k1, then apply to block states and compute k2
+        state_idx = 0;
+        for bloque in &mut self.bloques {
+            if bloque.n_state > 0 {
+                for j in 0..bloque.n_state {
+                    self.int_xtmp[state_idx + j] = self.int_x[state_idx + j] + 0.5 * dt * self.int_k1[state_idx + j];
+                }
+                state_idx += bloque.n_state;
+            }
+        }
+        // Apply x_temp to block states
+        state_idx = 0;
+        for bloque in &mut self.bloques {
+            if bloque.n_state > 0 {
+                for j in 0..bloque.n_state {
+                    bloque.state[j] = self.int_xtmp[state_idx + j];
+                }
+                state_idx += bloque.n_state;
+            }
+        }
+        self.int_k2.fill(0.0);
+        state_idx = 0;
+        for bloque in &mut self.bloques {
+            if bloque.n_state > 0 {
+                let x_slice = &self.int_xtmp[state_idx..state_idx + bloque.n_state];
+                let k2_slice = &mut self.int_k2[state_idx..state_idx + bloque.n_state];
+                bloque.deriv(&mut self.sig, self.t, self.dt, x_slice, k2_slice);
+                state_idx += bloque.n_state;
             }
         }
 
-        // k3
-        for j in 0..n_total { x_temp[j] = x[j] + 0.5 * dt * k2[j]; }
-        self.apply_temp_states(&block_state_idx, &x_temp);
-        let n = self.bloques.len();
-        for i in 0..n {
-            let (start, n_state) = block_state_idx[i];
-            if n_state > 0 {
-                self.bloques[i].deriv(&mut self.sig, self.t, self.dt, &x_temp[start..start+n_state], &mut k3[start..start+n_state]);
+        // k3: x_temp = x + 0.5*dt*k2, then apply to block states and compute k3
+        state_idx = 0;
+        for bloque in &mut self.bloques {
+            if bloque.n_state > 0 {
+                for j in 0..bloque.n_state {
+                    self.int_xtmp[state_idx + j] = self.int_x[state_idx + j] + 0.5 * dt * self.int_k2[state_idx + j];
+                }
+                state_idx += bloque.n_state;
+            }
+        }
+        // Apply x_temp to block states
+        state_idx = 0;
+        for bloque in &mut self.bloques {
+            if bloque.n_state > 0 {
+                for j in 0..bloque.n_state {
+                    bloque.state[j] = self.int_xtmp[state_idx + j];
+                }
+                state_idx += bloque.n_state;
+            }
+        }
+        self.int_k3.fill(0.0);
+        state_idx = 0;
+        for bloque in &mut self.bloques {
+            if bloque.n_state > 0 {
+                let x_slice = &self.int_xtmp[state_idx..state_idx + bloque.n_state];
+                let k3_slice = &mut self.int_k3[state_idx..state_idx + bloque.n_state];
+                bloque.deriv(&mut self.sig, self.t, self.dt, x_slice, k3_slice);
+                state_idx += bloque.n_state;
             }
         }
 
-        // k4
-        for j in 0..n_total { x_temp[j] = x[j] + dt * k3[j]; }
-        self.apply_temp_states(&block_state_idx, &x_temp);
-        let n = self.bloques.len();
-        for i in 0..n {
-            let (start, n_state) = block_state_idx[i];
-            if n_state > 0 {
-                self.bloques[i].deriv(&mut self.sig, self.t, self.dt, &x_temp[start..start+n_state], &mut k4[start..start+n_state]);
+        // k4: x_temp = x + dt*k3, then apply to block states and compute k4
+        state_idx = 0;
+        for bloque in &mut self.bloques {
+            if bloque.n_state > 0 {
+                for j in 0..bloque.n_state {
+                    self.int_xtmp[state_idx + j] = self.int_x[state_idx + j] + dt * self.int_k3[state_idx + j];
+                }
+                state_idx += bloque.n_state;
+            }
+        }
+        // Apply x_temp to block states
+        state_idx = 0;
+        for bloque in &mut self.bloques {
+            if bloque.n_state > 0 {
+                for j in 0..bloque.n_state {
+                    bloque.state[j] = self.int_xtmp[state_idx + j];
+                }
+                state_idx += bloque.n_state;
+            }
+        }
+        self.int_k4.fill(0.0);
+        state_idx = 0;
+        for bloque in &mut self.bloques {
+            if bloque.n_state > 0 {
+                let x_slice = &self.int_xtmp[state_idx..state_idx + bloque.n_state];
+                let k4_slice = &mut self.int_k4[state_idx..state_idx + bloque.n_state];
+                bloque.deriv(&mut self.sig, self.t, self.dt, x_slice, k4_slice);
+                state_idx += bloque.n_state;
             }
         }
 
-        // Update states
-        let n = self.bloques.len();
-        for i in 0..n {
-            let (start, n_state) = block_state_idx[i];
-            for j in 0..n_state {
-                self.bloques[i].state[j] += dt / 6.0 * (k1[start+j] + 2.0*k2[start+j] + 2.0*k3[start+j] + k4[start+j]);
-            }
-        }
-    }
-
-    fn apply_temp_states(&mut self, block_state_idx: &[(usize, usize)], x_temp: &[f64]) {
-        let n = self.bloques.len();
-        for i in 0..n {
-            let (start, n_state) = block_state_idx[i];
-            for j in 0..n_state {
-                self.bloques[i].state[j] = x_temp[start + j];
+        // Update states: x += dt/6 * (k1 + 2*k2 + 2*k3 + k4)
+        state_idx = 0;
+        for bloque in &mut self.bloques {
+            if bloque.n_state > 0 {
+                for j in 0..bloque.n_state {
+                    let k_sum = self.int_k1[state_idx + j] + 2.0 * self.int_k2[state_idx + j] + 2.0 * self.int_k3[state_idx + j] + self.int_k4[state_idx + j];
+                    bloque.state[j] += dt / 6.0 * k_sum;
+                }
+                state_idx += bloque.n_state;
             }
         }
     }

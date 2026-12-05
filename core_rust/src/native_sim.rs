@@ -1,12 +1,12 @@
 //! Native Rust simulation API for direct GUI integration
 //!
-//! Provides high-performance simulation without Python overhead:
-//! - Topologically sorted execution graph with flat signal arrays
-//! - Pre-allocated buffers for Scope recording
+//! Provides high-performance simulation by combining:
+//! - Original proven physics engine (Modelo::sim_paso with MNA, algebraic solver, Euler/RK4)
+//! - Compiled graph for topological order, flat state arrays, fast scope lookup
 //! - Exact PWM event handling (no edge aliasing)
 //! - Direct memory access to results (Arc<SimulationResult>)
 
-use crate::{Bloque, Modelo, OpCode, CompiledGraph, ExecPhase, ExecStep, PwmEvent, detect_pwm_events};
+use crate::{Bloque, Modelo, OpCode, CompiledGraph, SimError, SimResult};
 use std::collections::HashMap;
 use std::sync::{Arc, atomic::{AtomicUsize, AtomicBool, Ordering}};
 use std::thread;
@@ -80,15 +80,14 @@ pub struct NativeSimulator {
     scope_indices: Vec<(String, usize)>, // (scope_name, signal_index)
     config: SimConfig,
     control: Arc<SimControl>,
-    flat_states: Vec<f64>, // Pre-allocated flat state array
-    deriv_buffers: Vec<Vec<f64>>, // Pre-allocated derivative buffers per block
+    flat_states: Vec<f64>, // Pre-allocated flat state array for cache efficiency
 }
 
 impl NativeSimulator {
     /// Create a new simulator from GUI model JSON
-    pub fn from_gui_model(model_json: &str, config: SimConfig) -> Result<Self, String> {
+    pub fn from_gui_model(model_json: &str, config: SimConfig) -> SimResult<Self> {
         let model: serde_json::Value = serde_json::from_str(model_json)
-            .map_err(|e| format!("JSON parse error: {}", e))?;
+            .map_err(|e| SimError::InvalidParameter(format!("JSON parse error: {}", e)))?;
         
         let mut modelo = Modelo::new(
             64, // n_bloques
@@ -104,17 +103,12 @@ impl NativeSimulator {
         
         let scope_indices = Self::build_model_from_json(&mut modelo, &model)?;
         
-        // Build compiled graph
+        // Build compiled graph for topological execution order and flat state array
         let graph = CompiledGraph::from_model(&mut modelo)
-            .map_err(|e| format!("Graph compilation failed: {}", e))?;
+            .map_err(|e| SimError::InvalidParameter(format!("Graph compilation failed: {}", e)))?;
         
         // Pre-allocate flat state array
         let flat_states = vec![0.0; graph.n_states];
-        
-        // Pre-allocate derivative buffers for each block
-        let deriv_buffers: Vec<Vec<f64>> = modelo.bloques.iter()
-            .map(|b| vec![0.0; b.n_state])
-            .collect();
         
         let n_steps = (config.t_final / config.dt).ceil() as usize;
         let control = Arc::new(SimControl::new(n_steps));
@@ -126,7 +120,6 @@ impl NativeSimulator {
             config,
             control,
             flat_states,
-            deriv_buffers,
         })
     }
     
@@ -136,20 +129,20 @@ impl NativeSimulator {
     }
 
     /// Build the model from GUI JSON format
-    fn build_model_from_json(modelo: &mut Modelo, json: &serde_json::Value) -> Result<Vec<(String, usize)>, String> {
+    fn build_model_from_json(modelo: &mut Modelo, json: &serde_json::Value) -> SimResult<Vec<(String, usize)>> {
         let blocks = json.get("blocks").or_else(|| json.get("bloques"))
-            .ok_or("Missing 'blocks' or 'bloques'")?
+            .ok_or_else(|| SimError::InvalidParameter("Missing 'blocks' or 'bloques'".into()))?
             .as_array()
-            .ok_or("'blocks' must be an array")?;
+            .ok_or_else(|| SimError::InvalidParameter("'blocks' must be an array".into()))?;
         
         let connections = json.get("connections").or_else(|| json.get("conexiones"))
-            .ok_or("Missing 'connections' or 'conexiones'")?
+            .ok_or_else(|| SimError::InvalidParameter("Missing 'connections' or 'conexiones'".into()))?
             .as_array()
-            .ok_or("'connections' must be an array")?;
+            .ok_or_else(|| SimError::InvalidParameter("'connections' must be an array".into()))?;
         
         // Map block UUID to block index
         let mut block_id_to_idx = HashMap::new();
-        let mut block_names = Vec::new(); // Track block names by index
+        let mut block_names = Vec::new();
         let mut scope_indices = Vec::new();
         let mut signal_counter = 0;
         
@@ -157,7 +150,7 @@ impl NativeSimulator {
         for (idx, block) in blocks.iter().enumerate() {
             let block_type = block.get("block_type").or_else(|| block.get("tipo"))
                 .and_then(|v| v.as_str())
-                .ok_or("Block missing 'block_type'")?;
+                .ok_or_else(|| SimError::InvalidParameter("Block missing 'block_type'".into()))?;
             
             let name = block.get("name").or_else(|| block.get("nombre"))
                 .and_then(|v| v.as_str())
@@ -212,31 +205,31 @@ impl NativeSimulator {
         for conn in connections {
             let from_block = conn.get("from_block").or_else(|| conn.get("de"))
                 .and_then(|v| v.as_str())
-                .ok_or("Connection missing 'from_block'")?;
+                .ok_or_else(|| SimError::InvalidParameter("Connection missing 'from_block'".into()))?;
             let from_port_val = conn.get("from_port").or_else(|| conn.get("de"))
-                .ok_or("Connection missing 'from_port'")?;
+                .ok_or_else(|| SimError::InvalidParameter("Connection missing 'from_port'".into()))?;
             let from_port = if let Some(s) = from_port_val.as_str() {
                 s
             } else if let Some(n) = from_port_val.as_u64() {
                 &n.to_string()
             } else {
-                return Err("Connection 'from_port' must be string or number".into());
+                return Err(SimError::InvalidParameter("Connection 'from_port' must be string or number".into()));
             };
             let to_block = conn.get("to_block").or_else(|| conn.get("a"))
                 .and_then(|v| v.as_str())
-                .ok_or("Connection missing 'to_block'")?;
+                .ok_or_else(|| SimError::InvalidParameter("Connection missing 'to_block'".into()))?;
             let to_port_val = conn.get("to_port").or_else(|| conn.get("a"))
-                .ok_or("Connection missing 'to_port'")?;
+                .ok_or_else(|| SimError::InvalidParameter("Connection missing 'to_port'".into()))?;
             let to_port = if let Some(s) = to_port_val.as_str() {
                 s
             } else if let Some(n) = to_port_val.as_u64() {
                 &n.to_string()
             } else {
-                return Err("Connection 'to_port' must be string or number".into());
+                return Err(SimError::InvalidParameter("Connection 'to_port' must be string or number".into()));
             };
             
-            let from_idx = block_id_to_idx.get(from_block).ok_or("From block not found")?;
-            let to_idx = block_id_to_idx.get(to_block).ok_or("To block not found")?;
+            let from_idx = block_id_to_idx.get(from_block).ok_or_else(|| SimError::InvalidParameter(format!("From block '{}' not found", from_block)))?;
+            let to_idx = block_id_to_idx.get(to_block).ok_or_else(|| SimError::InvalidParameter(format!("To block '{}' not found", to_block)))?;
             
             // Find the signal indices for these ports
             let from_port_idx = from_port.parse::<usize>().unwrap_or(0);
@@ -269,9 +262,13 @@ impl NativeSimulator {
     }
     
     /// Map GUI block type to Rust OpCode and parameters
-    fn block_type_to_rust(block_type: &str, params: &HashMap<String, serde_json::Value>) -> Result<(OpCode, usize, usize, usize, Vec<f64>), String> {
+    fn block_type_to_rust(block_type: &str, params: &HashMap<String, serde_json::Value>) -> SimResult<(OpCode, usize, usize, usize, Vec<f64>)> {
         let get_f64 = |params: &HashMap<String, serde_json::Value>, key: &str, default: f64| -> f64 {
             params.get(key).and_then(|v| v.as_f64()).unwrap_or(default)
+        };
+        let get_f64_req = |params: &HashMap<String, serde_json::Value>, key: &str| -> SimResult<f64> {
+            params.get(key).and_then(|v| v.as_f64())
+                .ok_or_else(|| SimError::InvalidParameter(format!("Required parameter '{}' missing for block type '{}'", key, block_type)))
         };
         
         match block_type {
@@ -314,15 +311,96 @@ impl NativeSimulator {
                 );
                 Ok((OpCode::PulsoRect, 0, 1, 0, vec![amp, period, duty, phase]))
             }
+            "ThreePhaseSource" => {
+                let (amp, freq, phase) = (
+                    get_f64(params, "amplitude", 1.0),
+                    get_f64(params, "frequency", 1.0),
+                    get_f64(params, "phase", 0.0),
+                );
+                // SrcTrif expects 5 params: amp, freq, phase_a, phase_b, phase_c
+                // Default to balanced 3-phase: 0, -120°, +120°
+                let phase_a = phase;
+                let phase_b = phase - 2.0 * std::f64::consts::PI / 3.0;
+                let phase_c = phase + 2.0 * std::f64::consts::PI / 3.0;
+                Ok((OpCode::SrcTrif, 0, 3, 0, vec![amp, freq, phase_a, phase_b, phase_c]))
+            }
+            "SignalGenerator" => {
+                let (waveform, amp, freq, phase, offset) = (
+                    get_f64(params, "waveform", 0.0), // 0=sine, 1=square, 2=sawtooth
+                    get_f64(params, "amplitude", 1.0),
+                    get_f64(params, "frequency", 1.0),
+                    get_f64(params, "phase", 0.0),
+                    get_f64(params, "offset", 0.0),
+                );
+                Ok((OpCode::SignalGenerator, 0, 1, 1, vec![waveform, amp, freq, phase, offset]))
+            }
+            "Chirp" => {
+                let (f0, f1, t1, amp) = (
+                    get_f64(params, "f0", 1.0),
+                    get_f64(params, "f1", 10.0),
+                    get_f64(params, "t1", 1.0),
+                    get_f64(params, "amplitude", 1.0),
+                );
+                Ok((OpCode::ChirpSignal, 0, 1, 1, vec![f0, f1, t1, amp]))
+            }
+            "RandomNumber" => {
+                let (mean, variance, seed) = (
+                    get_f64(params, "mean", 0.0),
+                    get_f64(params, "variance", 1.0),
+                    get_f64(params, "seed", 0.0) as i64,
+                );
+                Ok((OpCode::RandomNumber, 0, 1, 0, vec![mean, variance, seed as f64]))
+            }
+            "UniformRandom" => {
+                let (min, max, seed) = (
+                    get_f64(params, "min", 0.0),
+                    get_f64(params, "max", 1.0),
+                    get_f64(params, "seed", 0.0) as i64,
+                );
+                Ok((OpCode::UniformRandomNumber, 0, 1, 0, vec![min, max, seed as f64]))
+            }
+            "Clock" => {
+                Ok((OpCode::Clock, 0, 1, 0, vec![]))
+            }
+            "DigitalClock" => {
+                Ok((OpCode::DigitalClock, 0, 1, 0, vec![]))
+            }
+            "CounterFreeRunning" => {
+                Ok((OpCode::CounterFreeRunning, 0, 1, 0, vec![]))
+            }
+            "CounterLimited" => {
+                let max = get_f64(params, "max", 10.0);
+                Ok((OpCode::CounterLimited, 0, 1, 0, vec![max]))
+            }
+            "RepeatingSequence" => {
+                let time_vec = params.get("time").and_then(|v| v.as_array())
+                    .map(|a| a.iter().filter_map(|x| x.as_f64()).collect::<Vec<_>>())
+                    .unwrap_or(vec![0.0, 1.0]);
+                let val_vec = params.get("values").and_then(|v| v.as_array())
+                    .map(|a| a.iter().filter_map(|x| x.as_f64()).collect::<Vec<_>>())
+                    .unwrap_or(vec![0.0, 1.0]);
+                let mut param = vec![time_vec.len() as f64];
+                param.extend(time_vec);
+                param.extend(val_vec);
+                Ok((OpCode::RepeatingSequence, 0, 1, 0, param))
+            }
+            "Ground" => {
+                Ok((OpCode::Ground, 0, 1, 0, vec![0.0]))
+            }
             
-            // Math/Control
+            // Math Operations
             "Gain" => {
                 let k = get_f64(params, "gain", 1.0);
                 Ok((OpCode::Gain, 1, 1, 0, vec![k]))
             }
             "Sum" => {
                 let n_in = get_f64(params, "num_inputs", 2.0) as usize;
-                Ok((OpCode::Sum, n_in, 1, 0, vec![]))
+                // signs parameter: array of +1/-1 for each input, default all +1
+                let signs = params.get("signs").and_then(|v| v.as_array())
+                    .map(|a| a.iter().filter_map(|x| x.as_f64()).collect::<Vec<_>>())
+                    .unwrap_or_else(|| vec![1.0; n_in]);
+                // Sum block expects param[i] = sign for input i
+                Ok((OpCode::Sum, n_in, 1, 0, signs))
             }
             "Product" => {
                 Ok((OpCode::Multiplicador, 2, 1, 0, vec![]))
@@ -333,6 +411,44 @@ impl NativeSimulator {
             "Abs" => {
                 Ok((OpCode::Abs, 1, 1, 0, vec![]))
             }
+            "MathFunction" => {
+                let func = get_f64(params, "function", 0.0) as i32; // 0=exp, 1=log, 2=sin, 3=cos, etc.
+                Ok((OpCode::MathFunction, 1, 1, 0, vec![func as f64]))
+            }
+            "Trigonometric" => {
+                let func = get_f64(params, "function", 0.0) as i32;
+                Ok((OpCode::TrigonometricFunction, 1, 1, 0, vec![func as f64]))
+            }
+            "Rounding" => {
+                let func = get_f64(params, "function", 0.0) as i32;
+                Ok((OpCode::RoundingFunction, 1, 1, 0, vec![func as f64]))
+            }
+            "Sqrt" => {
+                Ok((OpCode::Sqrt, 1, 1, 0, vec![]))
+            }
+            "MinMax" => {
+                let func = get_f64(params, "function", 0.0) as i32; // 0=min, 1=max
+                Ok((OpCode::MinMax, 2, 1, 0, vec![func as f64]))
+            }
+            "Polynomial" => {
+                let coeffs = params.get("coefficients").and_then(|v| v.as_array())
+                    .map(|a| a.iter().filter_map(|x| x.as_f64()).collect::<Vec<_>>())
+                    .unwrap_or(vec![1.0, 0.0]);
+                let mut param = vec![coeffs.len() as f64 - 1.0];
+                param.extend(coeffs);
+                Ok((OpCode::Polynomial, 1, 1, 0, param))
+            }
+            "DotProduct" => {
+                Ok((OpCode::DotProduct, 2, 1, 0, vec![]))
+            }
+            "MatrixMultiply" => {
+                Ok((OpCode::MatrixMultiply, 2, 1, 0, vec![]))
+            }
+            "Transpose" => {
+                Ok((OpCode::Transpose, 1, 1, 0, vec![]))
+            }
+            
+            // Nonlinear
             "Saturation" => {
                 let (min, max) = (
                     get_f64(params, "lower_limit", -1.0),
@@ -340,10 +456,44 @@ impl NativeSimulator {
                 );
                 Ok((OpCode::Saturar, 1, 1, 0, vec![min, max]))
             }
+            "DeadZone" => {
+                let (low, high) = (
+                    get_f64(params, "lower_limit", -0.5),
+                    get_f64(params, "upper_limit", 0.5),
+                );
+                Ok((OpCode::DeadZone, 1, 1, 0, vec![low, high]))
+            }
+            "Backlash" => {
+                let (width, initial) = (
+                    get_f64(params, "width", 1.0),
+                    get_f64(params, "initial_output", 0.0),
+                );
+                Ok((OpCode::Backlash, 1, 1, 1, vec![width, initial]))
+            }
+            "Quantizer" => {
+                let interval = get_f64(params, "interval", 1.0);
+                Ok((OpCode::Quantizer, 1, 1, 0, vec![interval]))
+            }
+            "Relay" => {
+                let (on, off) = (
+                    get_f64(params, "on_value", 1.0),
+                    get_f64(params, "off_value", 0.0),
+                );
+                Ok((OpCode::Relay, 1, 1, 1, vec![on, off]))
+            }
+            "RateLimiter" => {
+                let (rising, falling) = (
+                    get_f64(params, "rising_slew", 1.0),
+                    get_f64(params, "falling_slew", 1.0),
+                );
+                Ok((OpCode::LimRapidez, 1, 1, 1, vec![rising, falling]))
+            }
+            
+            // Continuous
             "Integrator" => {
                 Ok((OpCode::Integrador, 1, 1, 1, vec![]))
             }
-            "Transfer Fcn" | "TransferFcn" => {
+            "TransferFcn" | "Transfer Fcn" => {
                 let num = params.get("numerator").and_then(|v| v.as_array())
                     .map(|a| a.iter().filter_map(|x| x.as_f64()).collect::<Vec<_>>())
                     .unwrap_or(vec![1.0]);
@@ -356,29 +506,143 @@ impl NativeSimulator {
                 param.extend(den);
                 Ok((OpCode::TF, 1, 1, 2 * n, param))
             }
-            "PID" => {
-                let (kp, ki, kd, tf, umin, umax) = (
+            "StateSpace" => {
+                // A, B, C, D matrices flattened
+                let n = get_f64(params, "states", 1.0) as usize;
+                let m = get_f64(params, "inputs", 1.0) as usize;
+                let p = get_f64(params, "outputs", 1.0) as usize;
+                // Parameters would be A(n*n), B(n*m), C(p*n), D(p*m)
+                // For now, return placeholder
+                Ok((OpCode::StateSpace, m, p, n, vec![]))
+            }
+            "ZeroPole" => {
+                let num = params.get("numerator").and_then(|v| v.as_array())
+                    .map(|a| a.iter().filter_map(|x| x.as_f64()).collect::<Vec<_>>())
+                    .unwrap_or(vec![1.0]);
+                let den = params.get("denominator").and_then(|v| v.as_array())
+                    .map(|a| a.iter().filter_map(|x| x.as_f64()).collect::<Vec<_>>())
+                    .unwrap_or(vec![1.0]);
+                let n = num.len().max(den.len()) - 1;
+                let mut param = vec![n as f64];
+                param.extend(num);
+                param.extend(den);
+                Ok((OpCode::ZeroPole, 1, 1, 2 * n, param))
+            }
+            "Derivative" => {
+                Ok((OpCode::Derivative, 1, 1, 0, vec![]))
+            }
+            "SecondOrderIntegrator" => {
+                Ok((OpCode::SecondOrderIntegrator, 2, 2, 2, vec![]))
+            }
+            "TransportDelay" => {
+                let delay = get_f64(params, "delay", 1.0);
+                Ok((OpCode::TransportDelay, 1, 1, 1, vec![delay]))
+            }
+            
+            // Discrete
+            "UnitDelay" => {
+                let initial = get_f64(params, "initial_condition", 0.0);
+                Ok((OpCode::UnitDelay, 1, 1, 1, vec![initial]))
+            }
+            "DiscreteTransferFcn" => {
+                let num = params.get("numerator").and_then(|v| v.as_array())
+                    .map(|a| a.iter().filter_map(|x| x.as_f64()).collect::<Vec<_>>())
+                    .unwrap_or(vec![1.0]);
+                let den = params.get("denominator").and_then(|v| v.as_array())
+                    .map(|a| a.iter().filter_map(|x| x.as_f64()).collect::<Vec<_>>())
+                    .unwrap_or(vec![1.0, 1.0]);
+                let n = num.len().max(den.len()) - 1;
+                let mut param = vec![n as f64];
+                param.extend(num);
+                param.extend(den);
+                Ok((OpCode::DiscreteTransferFcn, 1, 1, n, param))
+            }
+            "DiscreteFilter" => {
+                let num = params.get("numerator").and_then(|v| v.as_array())
+                    .map(|a| a.iter().filter_map(|x| x.as_f64()).collect::<Vec<_>>())
+                    .unwrap_or(vec![1.0]);
+                let den = params.get("denominator").and_then(|v| v.as_array())
+                    .map(|a| a.iter().filter_map(|x| x.as_f64()).collect::<Vec<_>>())
+                    .unwrap_or(vec![1.0, 1.0]);
+                let n = num.len().max(den.len()) - 1;
+                let mut param = vec![n as f64];
+                param.extend(num);
+                param.extend(den);
+                Ok((OpCode::DiscreteFilter, 1, 1, n, param))
+            }
+            "DiscretePID" => {
+                let (kp, ki, kd, tf, ts) = (
                     get_f64(params, "kp", 1.0),
                     get_f64(params, "ki", 0.0),
                     get_f64(params, "kd", 0.0),
                     get_f64(params, "tf", 0.01),
-                    get_f64(params, "lower_limit", -f64::INFINITY),
-                    get_f64(params, "upper_limit", f64::INFINITY),
+                    get_f64(params, "sample_time", 0.01),
                 );
-                Ok((OpCode::PID, 1, 1, 3, vec![kp, ki, kd, tf, umin, umax]))
+                Ok((OpCode::DiscretePID, 1, 1, 2, vec![kp, ki, kd, tf, ts]))
+            }
+            "Memory" => {
+                let initial = get_f64(params, "initial_condition", 0.0);
+                Ok((OpCode::Retenedor, 1, 1, 1, vec![initial]))
+            }
+            "ZeroOrderHold" => {
+                Ok((OpCode::ZeroOrderHold, 1, 1, 0, vec![]))
+            }
+            
+            // Electrical Machines
+            "DCMachine" => {
+                let (ra, la, lf, k, j, b) = (
+                    get_f64(params, "Ra", 0.1),
+                    get_f64(params, "La", 0.01),
+                    get_f64(params, "Lf", 0.1),
+                    get_f64(params, "K", 1.0),
+                    get_f64(params, "J", 0.01),
+                    get_f64(params, "B", 0.001),
+                );
+                // MaqCC params: [ra, la, rf, lf, laf, j, bm]
+                // rf (field resistance) not provided, use default 100.0
+                // laf (mutual inductance) = K
+                Ok((OpCode::MaqCC, 3, 4, 4, vec![ra, la, 100.0, lf, k, j, b]))
+            }
+            "SyncMachine" => {
+                let (rs, ld, lq, lam, p_poles, j, b) = (
+                    get_f64(params, "Rs", 0.01),
+                    get_f64(params, "Ld", 0.001),
+                    get_f64(params, "Lq", 0.001),
+                    get_f64(params, "Lambda", 0.1),
+                    get_f64(params, "p_poles", 2.0),
+                    get_f64(params, "J", 0.1),
+                    get_f64(params, "B", 0.01),
+                );
+                Ok((OpCode::MaqSincrona, 6, 5, 5, vec![rs, ld, lq, lam, p_poles, j, b]))
+            }
+            "InductionMachine" => {
+                let (rs, rr, ls, lr, lm, p_poles, j, b) = (
+                    get_f64(params, "Rs", 0.1),
+                    get_f64(params, "Rr", 0.05),
+                    get_f64(params, "Ls", 0.01),
+                    get_f64(params, "Lr", 0.01),
+                    get_f64(params, "Lm", 0.005),
+                    get_f64(params, "p_poles", 2.0),
+                    get_f64(params, "J", 0.1),
+                    get_f64(params, "B", 0.01),
+                );
+                Ok((OpCode::MaqInduccion, 6, 5, 5, vec![rs, rr, ls, lr, lm, p_poles, j, b]))
+            }
+            "PMSM" => {
+                let (rs, ld, lq, lam, p_poles, j, b) = (
+                    get_f64(params, "Rs", 0.01),
+                    get_f64(params, "Ld", 0.001),
+                    get_f64(params, "Lq", 0.001),
+                    get_f64(params, "Lambda", 0.1),
+                    get_f64(params, "p_poles", 4.0),
+                    get_f64(params, "J", 0.1),
+                    get_f64(params, "B", 0.01),
+                );
+                Ok((OpCode::MaqPmac, 6, 5, 5, vec![rs, ld, lq, lam, p_poles, j, b]))
             }
             
             // Power Electronics
-            "Boost Converter" | "BoostConverter" => {
-                let (l, c, r, fsw) = (
-                    get_f64(params, "L", 1e-3).max(get_f64(params, "l", 1e-3)),
-                    get_f64(params, "C", 1e-4).max(get_f64(params, "c", 1e-4)),
-                    get_f64(params, "R", 10.0).max(get_f64(params, "r", 10.0)),
-                    get_f64(params, "fsw", 10000.0).max(get_f64(params, "f_sw", 10000.0)),
-                );
-                Ok((OpCode::PotBoost, 2, 2, 2, vec![l, c, r, fsw]))
-            }
-            "Buck Converter" | "BuckConverter" => {
+            "BuckConverter" => {
                 let (l, c, r, fsw) = (
                     get_f64(params, "L", 1e-3).max(get_f64(params, "l", 1e-3)),
                     get_f64(params, "C", 1e-4).max(get_f64(params, "c", 1e-4)),
@@ -387,7 +651,16 @@ impl NativeSimulator {
                 );
                 Ok((OpCode::PotBuck, 2, 2, 2, vec![l, c, r, fsw]))
             }
-            "Buck-Boost Converter" | "BuckBoostConverter" => {
+            "BoostConverter" => {
+                let (l, c, r, fsw) = (
+                    get_f64(params, "L", 1e-3).max(get_f64(params, "l", 1e-3)),
+                    get_f64(params, "C", 1e-4).max(get_f64(params, "c", 1e-4)),
+                    get_f64(params, "R", 10.0).max(get_f64(params, "r", 10.0)),
+                    get_f64(params, "fsw", 10000.0).max(get_f64(params, "f_sw", 10000.0)),
+                );
+                Ok((OpCode::PotBoost, 2, 2, 2, vec![l, c, r, fsw]))
+            }
+            "BuckBoostConverter" => {
                 let (l, c, r, fsw) = (
                     get_f64(params, "L", 1e-3).max(get_f64(params, "l", 1e-3)),
                     get_f64(params, "C", 1e-4).max(get_f64(params, "c", 1e-4)),
@@ -395,6 +668,51 @@ impl NativeSimulator {
                     get_f64(params, "fsw", 10000.0).max(get_f64(params, "f_sw", 10000.0)),
                 );
                 Ok((OpCode::PotBuckBoost, 2, 2, 2, vec![l, c, r, fsw]))
+            }
+            "ThreePhaseRectifier" => {
+                let (c, r, rint) = (
+                    get_f64(params, "C", 1e-4).max(get_f64(params, "c", 1e-4)),
+                    get_f64(params, "R", 10.0).max(get_f64(params, "r", 10.0)),
+                    get_f64(params, "Rint", 1e-3).max(get_f64(params, "r_int", 1e-3)),
+                );
+                // PotRect3F params: [C, R, rint], n_out=2 (vdc, idc)
+                Ok((OpCode::PotRect3F, 3, 2, 1, vec![c, r, rint]))
+            }
+            "ThreePhaseInverter" => {
+                let (lf, cf, r, f, fsw, m, tramp) = (
+                    get_f64(params, "Lf", 1e-3).max(get_f64(params, "l_f", 1e-3)),
+                    get_f64(params, "Cf", 1e-4).max(get_f64(params, "c_f", 1e-4)),
+                    get_f64(params, "R", 10.0).max(get_f64(params, "r", 10.0)),
+                    get_f64(params, "frequency", 50.0).max(get_f64(params, "f", 50.0)),
+                    get_f64(params, "fsw", 10000.0).max(get_f64(params, "f_sw", 10000.0)),
+                    get_f64(params, "modulation_index", 0.8).max(get_f64(params, "m", 0.8)),
+                    get_f64(params, "tramp", 0.0).max(get_f64(params, "t_ramp", 0.0)),
+                );
+                // PotInv3F params: [f, fsw, m0, m1, tramp, lf, cf, r, conmutada]
+                Ok((OpCode::PotInv3F, 1, 6, 6, vec![f, fsw, m, m, tramp, lf, cf, r, 1.0]))
+            }
+            "SinglePhaseInverter" => {
+                let (lf, cf, r, f, fsw, m, tramp) = (
+                    get_f64(params, "Lf", 1e-3).max(get_f64(params, "l_f", 1e-3)),
+                    get_f64(params, "Cf", 1e-4).max(get_f64(params, "c_f", 1e-4)),
+                    get_f64(params, "R", 10.0).max(get_f64(params, "r", 10.0)),
+                    get_f64(params, "frequency", 50.0).max(get_f64(params, "f", 50.0)),
+                    get_f64(params, "fsw", 10000.0).max(get_f64(params, "f_sw", 10000.0)),
+                    get_f64(params, "modulation_index", 0.8).max(get_f64(params, "m", 0.8)),
+                    get_f64(params, "tramp", 0.0).max(get_f64(params, "t_ramp", 0.0)),
+                );
+                // PotInv1F params similar
+                Ok((OpCode::PotInv1F, 1, 2, 2, vec![f, fsw, m, m, tramp, lf, cf, r, 1.0]))
+            }
+            "Transformer" => {
+                let (n1, n2, lm, r1, r2) = (
+                    get_f64(params, "n1", 1.0),
+                    get_f64(params, "n2", 1.0),
+                    get_f64(params, "Lm", 0.1),
+                    get_f64(params, "R1", 0.01),
+                    get_f64(params, "R2", 0.01),
+                );
+                Ok((OpCode::Transformador, 2, 2, 0, vec![n1, n2, lm, r1, r2]))
             }
             
             // Passive components
@@ -411,7 +729,18 @@ impl NativeSimulator {
                 Ok((OpCode::Capacitor, 2, 1, 1, vec![c]))
             }
             
-            // Measurement
+            // Control
+            "PID" => {
+                let (kp, ki, kd, tf, umin, umax) = (
+                    get_f64(params, "kp", 1.0),
+                    get_f64(params, "ki", 0.0),
+                    get_f64(params, "kd", 0.0),
+                    get_f64(params, "tf", 0.01),
+                    get_f64(params, "lower_limit", -f64::INFINITY),
+                    get_f64(params, "upper_limit", f64::INFINITY),
+                );
+                Ok((OpCode::PID, 1, 1, 3, vec![kp, ki, kd, tf, umin, umax]))
+            }
             "Scope" => {
                 Ok((OpCode::Gain, 1, 1, 0, vec![1.0])) // Pass-through for recording
             }
@@ -419,26 +748,126 @@ impl NativeSimulator {
                 Ok((OpCode::Gain, 1, 1, 0, vec![1.0]))
             }
             
-            // Logic
+            // Signal Routing
+            "Mux" => {
+                let n = get_f64(params, "num_inputs", 2.0) as usize;
+                Ok((OpCode::Mux, n, 1, 0, vec![]))
+            }
+            "Demux" => {
+                let n = get_f64(params, "num_outputs", 2.0) as usize;
+                Ok((OpCode::Demux, 1, n, 0, vec![]))
+            }
             "Switch" => {
                 Ok((OpCode::Switch, 3, 1, 0, vec![]))
             }
-            "Relay" => {
-                Ok((OpCode::Relay, 1, 1, 1, vec![]))
+            "MultiportSwitch" => {
+                let n = get_f64(params, "num_inputs", 2.0) as usize;
+                Ok((OpCode::MultiportSwitch, n + 1, 1, 0, vec![]))
+            }
+            "Merge" => {
+                let n = get_f64(params, "num_inputs", 2.0) as usize;
+                Ok((OpCode::Merge, n, 1, 0, vec![]))
+            }
+            "Selector" => {
+                let idx = get_f64(params, "index", 0.0) as usize;
+                Ok((OpCode::Selector, 1, 1, 0, vec![idx as f64]))
+            }
+            "BusCreator" => {
+                let n = get_f64(params, "num_inputs", 2.0) as usize;
+                Ok((OpCode::BusCreator, n, 1, 0, vec![]))
+            }
+            "BusSelector" => {
+                let idx = get_f64(params, "index", 0.0) as usize;
+                Ok((OpCode::BusSelector, 1, 1, 0, vec![idx as f64]))
             }
             
-            // Machines
-            "Induction Machine" | "InductionMachine" => {
-                Ok((OpCode::MaqInduccion, 6, 5, 5, vec![]))
+            // Measurements
+            "PowerMeter" => {
+                Ok((OpCode::MedidorPotencia, 6, 4, 0, vec![]))
             }
-            "DC Machine" | "DCMachine" => {
-                Ok((OpCode::MaqCC, 4, 4, 4, vec![]))
+            "VoltageMeasurement" => {
+                Ok((OpCode::VCVS, 2, 1, 0, vec![]))
             }
-            "Synchronous Machine" | "SyncMachine" => {
-                Ok((OpCode::MaqSincrona, 6, 5, 5, vec![]))
+            "CurrentMeasurement" => {
+                Ok((OpCode::VCCS, 2, 1, 0, vec![]))
             }
             
-            _ => Err(format!("Unknown block type: {}", block_type)),
+            // Protection
+            "OvercurrentRelay" => {
+                let (pickup, time_dial, curve) = (
+                    get_f64(params, "pickup", 1.0),
+                    get_f64(params, "time_dial", 1.0),
+                    get_f64(params, "curve_type", 0.0),
+                );
+                Ok((OpCode::Rele51, 1, 1, 2, vec![pickup, time_dial, curve]))
+            }
+            "DifferentialRelay" => {
+                Ok((OpCode::Rele86, 2, 1, 1, vec![])) // Lockout relay
+            }
+            "DistanceRelay" => {
+                Ok((OpCode::Rele46, 4, 1, 2, vec![])) // Negative sequence overcurrent
+            }
+            "CircuitBreaker" => {
+                Ok((OpCode::Disyuntor52, 1, 1, 1, vec![]))
+            }
+            
+            // Battery/Solar
+            "BatteryECM" => {
+                let (capacity, r0, r1, c1, r2, c2, v_nom) = (
+                    get_f64(params, "capacity", 10.0),
+                    get_f64(params, "R0", 0.01),
+                    get_f64(params, "R1", 0.02),
+                    get_f64(params, "C1", 100.0),
+                    get_f64(params, "R2", 0.05),
+                    get_f64(params, "C2", 500.0),
+                    get_f64(params, "V_nom", 3.7),
+                );
+                Ok((OpCode::BateriaECM, 1, 1, 4, vec![capacity, r0, r1, c1, r2, c2, v_nom]))
+            }
+            "SolarPanel" => {
+                let (isc, voc, imp, vmp, n_series, n_parallel) = (
+                    get_f64(params, "Isc", 5.0),
+                    get_f64(params, "Voc", 20.0),
+                    get_f64(params, "Imp", 4.5),
+                    get_f64(params, "Vmp", 17.0),
+                    get_f64(params, "N_series", 1.0),
+                    get_f64(params, "N_parallel", 1.0),
+                );
+                Ok((OpCode::PanelSolar, 2, 1, 0, vec![isc, voc, imp, vmp, n_series, n_parallel]))
+            }
+            
+            // Logic
+            "LogicalOperator" => {
+                let op = get_f64(params, "operator", 0.0) as i32; // 0=AND, 1=OR, 2=NOT, etc.
+                Ok((OpCode::Logico, 2, 1, 0, vec![op as f64]))
+            }
+            "RelationalOperator" => {
+                let op = get_f64(params, "operator", 0.0) as i32;
+                Ok((OpCode::Relacional, 2, 1, 0, vec![op as f64]))
+            }
+            
+            // Other
+            "Subsystem" => {
+                Err(SimError::InvalidParameter("Subsystem blocks must be flattened before simulation".into()))
+            }
+            "Inport" => {
+                // Inport doesn't exist as OpCode, use SrcConst as placeholder
+                Err(SimError::InvalidParameter("Inport blocks must be resolved before simulation".into()))
+            }
+            "Outport" => {
+                Ok((OpCode::Outport, 1, 0, 0, vec![]))
+            }
+            "Terminator" => {
+                Ok((OpCode::Terminator, 1, 0, 0, vec![]))
+            }
+            "Goto" => {
+                Err(SimError::InvalidParameter("Goto blocks must be resolved before simulation".into()))
+            }
+            "From" => {
+                Err(SimError::InvalidParameter("From blocks must be resolved before simulation".into()))
+            }
+            
+            _ => Err(SimError::InvalidParameter(format!("Unknown block type: '{}'. Add mapping in block_type_to_rust()", block_type))),
         }
     }
 
@@ -455,10 +884,23 @@ impl NativeSimulator {
             .map(|_| Vec::with_capacity(record_steps))
             .collect();
         
-        // Sync block states to flat array
-        self.sync_states_to_flat();
+        // Initialize simulation (run Init phase on all blocks)
+        for bloque in &mut self.modelo.bloques {
+            bloque.init(&mut self.modelo.sig, self.modelo.t, self.modelo.dt);
+        }
         
-        // Record initial state
+        // Compute initial outputs (eval_estatico) so constant sources have correct values at t=0
+        for bloque in &mut self.modelo.bloques {
+            bloque.eval_estatico(&mut self.modelo.sig, self.modelo.t, self.modelo.dt);
+        }
+        
+        // Prepare integration buffers (must be called after all blocks are added)
+        self.modelo.prepare_integration_buffers();
+        
+        // Sync flat states to blocks initially
+        self.sync_flat_to_blocks();
+        
+        // Record initial state (t=0) - now with correct constant values
         if self.config.record_scopes {
             for (buf_idx, (_, sig_idx)) in self.scope_indices.iter().enumerate() {
                 if *sig_idx < self.modelo.sig.len() {
@@ -469,58 +911,54 @@ impl NativeSimulator {
             }
         }
         
-        // Initialize simulation (run Init phase)
-        self.run_phase(ExecPhase::Init);
-        
-        // Check if model has PWM blocks
-        let has_pwm = !self.graph.pwm_blocks.is_empty();
-        let mut pwm_events_buf = Vec::new(); // Pre-allocated buffer
-        
-        // Main simulation loop
+        // Main simulation loop - delegate to original Modelo::sim_paso for correct physics
         for step in 0..n_steps {
             if self.control.is_cancelled() {
                 break;
             }
             
-            let t = self.modelo.t;
-            let dt = self.config.dt;
-            
-            // Detect PWM events within this step (only if model has PWM blocks)
-            if has_pwm {
-                detect_pwm_events(&self.modelo, &self.graph, t, dt, &mut pwm_events_buf);
+            // Detect PWM events within this step for exact switching
+            let pwm_events = if !self.graph.pwm_blocks.is_empty() {
+                let mut events = Vec::new();
+                crate::compiled_graph::detect_pwm_events(&self.modelo, &self.graph, self.modelo.t, self.config.dt, &mut events);
+                events
             } else {
-                pwm_events_buf.clear();
-            }
-            let pwm_events = &pwm_events_buf;
+                Vec::new()
+            };
             
             if pwm_events.is_empty() {
-                // No PWM events - single step
-                self.simulation_step();
+                // No PWM events - single step using original physics engine
+                self.modelo.sim_paso();
             } else {
                 // Sub-step for each PWM event (exact switching)
-                let mut t_sub = t;
+                let mut t_sub = self.modelo.t;
+                let dt = self.config.dt;
+                
                 for event in pwm_events {
                     if event.switch_time > t_sub + 1e-12 {
                         // Step to event
                         let sub_dt = event.switch_time - t_sub;
                         self.modelo.dt = sub_dt;
                         self.modelo.t = t_sub;
-                        self.simulation_step();
+                        self.modelo.sim_paso();
                         t_sub = event.switch_time;
                     }
-                    // Apply PWM state change (block-specific)
-                    self.apply_pwm_event(event);
+                    // Apply PWM state change (block-specific, e.g., switch ws[0])
+                    self.apply_pwm_event(&event);
                 }
                 // Final sub-step to end of dt
-                if t_sub < t + dt - 1e-12 {
-                    self.modelo.dt = t + dt - t_sub;
+                if t_sub < self.modelo.t + dt - 1e-12 {
+                    self.modelo.dt = self.modelo.t + dt - t_sub;
                     self.modelo.t = t_sub;
-                    self.simulation_step();
+                    self.modelo.sim_paso();
                 }
                 // Restore dt and t
                 self.modelo.dt = dt;
-                self.modelo.t = t + dt;
+                self.modelo.t += dt;
             }
+            
+            // Sync flat states after simulation step (for fast scope access)
+            self.sync_blocks_to_flat();
             
             self.control.increment();
             
@@ -537,7 +975,7 @@ impl NativeSimulator {
             }
         }
         
-        // Build time vector (always, based on record_steps)
+        // Build time vector
         let time: Vec<f64> = (0..record_steps)
             .map(|i| i as f64 * self.config.t_final / (record_steps - 1).max(1) as f64)
             .collect();
@@ -553,177 +991,8 @@ impl NativeSimulator {
         Arc::new(SimulationResult { time, signals })
     }
     
-    /// Single simulation step using compiled graph
-    fn simulation_step(&mut self) {
-        // StaticEval phase (algebraic loops + discrete eval)
-        self.run_phase(ExecPhase::StaticEval);
-        
-        // Solve algebraic loops if any
-        if !self.graph.alg_blocks.is_empty() {
-            self.solve_algebraic();
-        }
-        
-        // Deriv phase (continuous states)
-        if self.config.method == 1 {
-            self.integrate_rk4();
-        } else {
-            self.integrate_euler();
-        }
-        
-        // Update phase (discrete blocks)
-        self.run_phase(ExecPhase::Update);
-        
-        // Out phase (compute outputs)
-        self.run_phase(ExecPhase::Out);
-        
-        // Sync flat states back to blocks
-        self.sync_flat_to_states();
-    }
-    
-    /// Run a specific phase for all blocks in order
-    fn run_phase(&mut self, phase: ExecPhase) {
-        let block_indices = match phase {
-            ExecPhase::Init => &self.graph.init_steps,
-            ExecPhase::StaticEval => &self.graph.static_eval_steps,
-            ExecPhase::Deriv => &self.graph.deriv_steps,
-            ExecPhase::Update => &self.graph.update_steps,
-            ExecPhase::Out => &self.graph.out_steps,
-        };
-        
-        for &idx in block_indices {
-            let bloque = &mut self.modelo.bloques[idx];
-            match phase {
-                ExecPhase::Init => bloque.init(&mut self.modelo.sig, self.modelo.t, self.modelo.dt),
-                ExecPhase::StaticEval => bloque.eval_estatico(&mut self.modelo.sig, self.modelo.t, self.modelo.dt),
-                ExecPhase::Deriv => {
-                    if bloque.n_state > 0 {
-                        let state_slice = self.graph.block_state_slice(&mut self.flat_states, idx);
-                        let dx = &mut self.deriv_buffers[idx];
-                        dx.fill(0.0);
-                        bloque.deriv(&mut self.modelo.sig, self.modelo.t, self.modelo.dt, state_slice, dx);
-                        // Store dx for integration (we'll use it in integrate_euler/rk4)
-                        // For now, just update the state directly (Euler-like)
-                        for (i, &dx_val) in dx.iter().enumerate() {
-                            state_slice[i] += self.modelo.dt * dx_val;
-                        }
-                    }
-                }
-                ExecPhase::Update => bloque.update(&mut self.modelo.sig, self.modelo.t, self.modelo.dt),
-                ExecPhase::Out => {
-                    let state_slice = self.graph.block_state_slice_const(&self.flat_states, idx);
-                    bloque.out(&mut self.modelo.sig, self.modelo.t, self.modelo.dt, state_slice);
-                }
-            }
-        }
-    }
-    
-    /// Euler integration using flat state array
-    fn integrate_euler(&mut self) {
-        let dt = self.modelo.dt;
-        
-        // Compute derivatives for all continuous blocks
-        for &idx in &self.graph.continuous_blocks {
-            let bloque = &mut self.modelo.bloques[idx];
-            let state_slice = self.graph.block_state_slice(&mut self.flat_states, idx);
-            let dx = &mut self.deriv_buffers[idx];
-            dx.fill(0.0);
-            bloque.deriv(&mut self.modelo.sig, self.modelo.t, self.modelo.dt, state_slice, dx);
-            
-            // Update states in flat array
-            for (i, &dx_val) in dx.iter().enumerate() {
-                state_slice[i] += dt * dx_val;
-            }
-        }
-        
-        // NOTE: sync_flat_to_states is called by simulation_step after integration
-    }
-    
-    /// RK4 integration using flat state array
-    fn integrate_rk4(&mut self) {
-        let n_states = self.graph.n_states;
-        let mut k1 = vec![0.0; n_states];
-        let mut k2 = vec![0.0; n_states];
-        let mut k3 = vec![0.0; n_states];
-        let mut k4 = vec![0.0; n_states];
-        let mut x_temp = self.flat_states.clone();
-        let dt = self.modelo.dt;
-        
-        // k1
-        for &idx in &self.graph.continuous_blocks {
-            let bloque = &mut self.modelo.bloques[idx];
-            let start = self.graph.state_offsets[idx];
-            let state_slice = &self.flat_states[start..start + bloque.n_state];
-            let mut dx = &mut k1[start..start + bloque.n_state];
-            bloque.deriv(&mut self.modelo.sig, self.modelo.t, self.modelo.dt, state_slice, dx);
-        }
-        
-        // k2
-        for j in 0..n_states {
-            x_temp[j] = self.flat_states[j] + 0.5 * dt * k1[j];
-        }
-        self.apply_temp_states(&x_temp);
-        for &idx in &self.graph.continuous_blocks {
-            let bloque = &mut self.modelo.bloques[idx];
-            let start = self.graph.state_offsets[idx];
-            let state_slice = &x_temp[start..start + bloque.n_state];
-            let mut dx = &mut k2[start..start + bloque.n_state];
-            bloque.deriv(&mut self.modelo.sig, self.modelo.t, self.modelo.dt, state_slice, dx);
-        }
-        
-        // k3
-        for j in 0..n_states {
-            x_temp[j] = self.flat_states[j] + 0.5 * dt * k2[j];
-        }
-        self.apply_temp_states(&x_temp);
-        for &idx in &self.graph.continuous_blocks {
-            let bloque = &mut self.modelo.bloques[idx];
-            let start = self.graph.state_offsets[idx];
-            let state_slice = &x_temp[start..start + bloque.n_state];
-            let mut dx = &mut k3[start..start + bloque.n_state];
-            bloque.deriv(&mut self.modelo.sig, self.modelo.t, self.modelo.dt, state_slice, dx);
-        }
-        
-        // k4
-        for j in 0..n_states {
-            x_temp[j] = self.flat_states[j] + dt * k3[j];
-        }
-        self.apply_temp_states(&x_temp);
-        for &idx in &self.graph.continuous_blocks {
-            let bloque = &mut self.modelo.bloques[idx];
-            let start = self.graph.state_offsets[idx];
-            let state_slice = &x_temp[start..start + bloque.n_state];
-            let mut dx = &mut k4[start..start + bloque.n_state];
-            bloque.deriv(&mut self.modelo.sig, self.modelo.t, self.modelo.dt, state_slice, dx);
-        }
-        
-        // Update states
-        for &idx in &self.graph.continuous_blocks {
-            let start = self.graph.state_offsets[idx];
-            let len = self.graph.state_lens[idx];
-            let state_slice = &mut self.flat_states[start..start + len];
-            for j in 0..len {
-                state_slice[j] += dt / 6.0 * (k1[start+j] + 2.0*k2[start+j] + 2.0*k3[start+j] + k4[start+j]);
-            }
-        }
-        
-        // Sync back to block states
-        self.sync_flat_to_states();
-    }
-    
-    /// Apply temporary states to blocks for RK4 intermediate steps
-    fn apply_temp_states(&mut self, x_temp: &[f64]) {
-        for &idx in &self.graph.continuous_blocks {
-            let start = self.graph.state_offsets[idx];
-            let len = self.graph.state_lens[idx];
-            let bloque = &mut self.modelo.bloques[idx];
-            for j in 0..len {
-                bloque.state[j] = x_temp[start + j];
-            }
-        }
-    }
-    
-    /// Sync block states to flat array
-    fn sync_states_to_flat(&mut self) {
+    /// Sync flat state array to block states (for cache efficiency in scope recording)
+    fn sync_blocks_to_flat(&mut self) {
         for &idx in &self.graph.continuous_blocks {
             let start = self.graph.state_offsets[idx];
             let len = self.graph.state_lens[idx];
@@ -732,8 +1001,8 @@ impl NativeSimulator {
         }
     }
     
-    /// Sync flat array to block states
-    fn sync_flat_to_states(&mut self) {
+    /// Sync flat state array back to blocks (not typically needed since Modelo is source of truth)
+    fn sync_flat_to_blocks(&mut self) {
         for &idx in &self.graph.continuous_blocks {
             let start = self.graph.state_offsets[idx];
             let len = self.graph.state_lens[idx];
@@ -742,63 +1011,8 @@ impl NativeSimulator {
         }
     }
     
-    /// Solve algebraic loops
-    fn solve_algebraic(&mut self) {
-        let n_alg = self.graph.alg_blocks.len();
-        if n_alg == 0 { return; }
-
-        // Filter out algebraic blocks that don't have outputs (defensive)
-        let valid_alg_blocks: Vec<usize> = self.graph.alg_blocks.iter()
-            .filter(|&&idx| {
-                let b = &self.modelo.bloques[idx];
-                b.n_out > 0 && !b.out_idx.is_empty()
-            })
-            .copied()
-            .collect();
-        
-        if valid_alg_blocks.is_empty() { return; }
-
-        let mut x_old = vec![0.0; valid_alg_blocks.len()];
-        let mut x_new = vec![0.0; valid_alg_blocks.len()];
-
-        // Initial guess
-        for (i, &idx) in valid_alg_blocks.iter().enumerate() {
-            let out_idx = self.modelo.bloques[idx].out_idx[0] as usize;
-            x_old[i] = self.modelo.sig[out_idx];
-        }
-
-        for _iter in 0..self.modelo.max_iter {
-            // Evaluate algebraic blocks
-            for &idx in &valid_alg_blocks {
-                self.modelo.bloques[idx].eval_estatico(&mut self.modelo.sig, self.modelo.t, self.modelo.dt);
-            }
-
-            // Check convergence
-            let mut max_diff = 0.0;
-            for (i, &idx) in valid_alg_blocks.iter().enumerate() {
-                let out_idx = self.modelo.bloques[idx].out_idx[0] as usize;
-                x_new[i] = self.modelo.sig[out_idx];
-                let diff = (x_new[i] - x_old[i]).abs();
-                if diff > max_diff { max_diff = diff; }
-            }
-
-            if max_diff < self.modelo.tol {
-                return;
-            }
-
-            // Relaxation
-            for (i, &idx) in valid_alg_blocks.iter().enumerate() {
-                let out_idx = self.modelo.bloques[idx].out_idx[0] as usize;
-                self.modelo.sig[out_idx] = x_old[i] + self.modelo.w_opt * (x_new[i] - x_old[i]);
-                x_old[i] = self.modelo.sig[out_idx];
-            }
-        }
-
-        self.modelo.error_flag = 1; // Convergence failed
-    }
-    
     /// Apply PWM state change to block
-    fn apply_pwm_event(&mut self, event: &PwmEvent) {
+    fn apply_pwm_event(&mut self, event: &crate::compiled_graph::PwmEvent) {
         let bloque = &mut self.modelo.bloques[event.block_idx];
         match bloque.op {
             OpCode::PotBuck | OpCode::PotBoost | OpCode::PotBuckBoost => {
