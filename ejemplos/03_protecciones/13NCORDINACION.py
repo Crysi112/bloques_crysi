@@ -43,13 +43,13 @@ backend.script([
     f"~ wdg=1 bus={bus_fuente} conn=Delta kv=115 kva=5000 %r=1",
     "~ wdg=2 bus=650 conn=Wye kv=4.16 kva=5000 %r=1",
     "New Transformer.XFM1 Phases=3 Windings=2 XHL=2 wdg=1 bus=633 conn=Wye kv=4.16 kva=500 wdg=2 bus=634 conn=Wye kv=0.48 kva=500",
-    "New Linecode.601 nphases=3 units=mi rmatrix=[0.3465 | 0.1560 0.3375 | 0.1580 0.1535 0.3414] xmatrix=[1.0179 | 0.5017 1.0478 | 0.4236 0.3849 1.0348]",
-    "New Linecode.602 nphases=3 units=mi rmatrix=[0.7526 | 0.1580 0.7475 | 0.1560 0.1535 0.7436] xmatrix=[1.1814 | 0.4236 1.1983 | 0.5017 0.3849 1.2112]",
-    "New Linecode.603 nphases=2 units=mi rmatrix=[1.3294 | 0.2066 1.3238] xmatrix=[1.3471 | 0.4591 1.3569]",
-    "New Linecode.604 nphases=2 units=mi rmatrix=[1.3294 | 0.2066 1.3238] xmatrix=[1.3471 | 0.4591 1.3569]",
-    "New Linecode.605 nphases=1 units=mi rmatrix=[1.3294] xmatrix=[1.3471]",
-    "New Linecode.606 nphases=3 units=mi rmatrix=[0.1600 | 0.0500 0.1600 | 0.0500 0.0500 0.1600] xmatrix=[0.1200 | 0.0400 0.1200 | 0.0400 0.0400 0.1200]",
-    "New Linecode.607 nphases=1 units=mi rmatrix=[0.3500] xmatrix=[0.1000]",
+    "New Linecode.601 nphases=3 units=mi rmatrix=[0.3465 | 0.1560 0.3375 | 0.1580 0.1535 0.3414] xmatrix=[1.0179 | 0.5017 1.0478 | 0.4236 0.3849 1.0348] cmatrix=[6.2998 | -1.9958 5.9597 | -1.2595 -0.7417 5.6386]",
+    "New Linecode.602 nphases=3 units=mi rmatrix=[0.7526 | 0.1580 0.7475 | 0.1560 0.1535 0.7436] xmatrix=[1.1814 | 0.4236 1.1983 | 0.5017 0.3849 1.2112] cmatrix=[5.6990 | -1.0817 5.1795 | -1.6905 -0.6588 5.4246]",
+    "New Linecode.603 nphases=2 units=mi rmatrix=[1.3294 | 0.2066 1.3238] xmatrix=[1.3471 | 0.4591 1.3569] cmatrix=[4.7097 | -0.8999 4.6658]",
+    "New Linecode.604 nphases=2 units=mi rmatrix=[1.3294 | 0.2066 1.3238] xmatrix=[1.3471 | 0.4591 1.3569] cmatrix=[4.7097 | -0.8999 4.6658]",
+    "New Linecode.605 nphases=1 units=mi rmatrix=[1.3294] xmatrix=[1.3471] cmatrix=[4.5193]",
+    "New Linecode.606 nphases=3 units=mi rmatrix=[0.1600 | 0.0500 0.1600 | 0.0500 0.0500 0.1600] xmatrix=[0.1200 | 0.0400 0.1200 | 0.0400 0.0400 0.1200] cmatrix=[3.5000 | -1.0000 3.5000 | -1.0000 -1.0000 3.5000]",
+    "New Linecode.607 nphases=1 units=mi rmatrix=[0.3500] xmatrix=[0.1000] cmatrix=[4.5193]",
     "New Line.L_650_632 bus1=650 bus2=632 length=2000 units=ft phases=3 linecode=601",
     "New Line.L_632_671 bus1=632 bus2=671 length=2000 units=ft phases=3 linecode=601",
     "New Line.L_632_633 bus1=632 bus2=633 length=500 units=ft phases=3 linecode=602",
@@ -158,7 +158,7 @@ verificar_cti([
 # ================================================================
 ANG_LINEA = math.radians(75.0)
 r21_Z1 = crear_proteccion("21_Z1", "21_L115_Z1", z_alcance_ohm=cmath.rect(0.64, ANG_LINEA), t_retardo=0.0)
-r21_Z2 = crear_proteccion("21_Z2", "21_L115_Z2", z_alcance_ohm=cmath.rect(0.96, ANG_LINEA), t_retardo=0.4)
+r21_Z2 = crear_proteccion("21_Z2", "21_L115_Z2", z_alcance_ohm=cmath.rect(0.96, ANG_LINEA), t_retardo=0.12)
 r59_N1 = crear_proteccion("59", "59_Sub_N1", V_pickup=1.10, t_retardo=10.0)
 r59_N2 = crear_proteccion("59", "59_Sub_N2", V_pickup=1.20, t_retardo=0.16)
 r27_N1 = crear_proteccion("27", "27_Mot671_N1", V_pickup=0.90, t_retardo=5.0)
@@ -180,8 +180,8 @@ t1, _, _, ez1 = r21_Z1.paso(cmath.rect(0.40, ANG_LINEA), 1.0 + 0j, 0.02)
 print(f"\n21 Z1: falla 50% -> en_zona={ez1:.0f} trip={t1:.0f} (instantaneo)")
 r21_Z1b = crear_proteccion("21_Z1", "21_L115_Z1b", z_alcance_ohm=cmath.rect(0.64, ANG_LINEA), t_retardo=0.0)
 t1b, _, _, ez1b = r21_Z1b.paso(cmath.rect(0.80, ANG_LINEA), 1.0 + 0j, 0.02)
-t2, _, _, ez2 = r21_Z2.paso(cmath.rect(0.80, ANG_LINEA), 1.0 + 0j, 0.4)
-print(f"21 Z1/Z2: falla 80% -> Z1 en_zona={ez1b:.0f} trip={t1b:.0f} | Z2 en_zona={ez2:.0f} trip={t2:.0f} (0.4 s)")
+t2, _, _, ez2 = r21_Z2.paso(cmath.rect(0.80, ANG_LINEA), 1.0 + 0j, 0.12)
+print(f"21 Z1/Z2: falla 80% -> Z1 en_zona={ez1b:.0f} trip={t1b:.0f} | Z2 en_zona={ez2:.0f} trip={t2:.0f} (0.12 s)")
 r21_Z1c = crear_proteccion("21_Z1", "21_L115_Z1c", z_alcance_ohm=cmath.rect(0.64, ANG_LINEA), t_retardo=0.0)
 t1c, _, _, ez1c = r21_Z1c.paso(cmath.rect(2.00, ANG_LINEA), 1.0 + 0j, 0.02)
 print(f"21 Z1: falla externa -> en_zona={ez1c:.0f} trip={t1c:.0f} (restringe)")

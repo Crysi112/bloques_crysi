@@ -15,4 +15,6 @@ buck_generado.c
 mi_buck_bateria
 mi_buck_bateria.c
 update_mna_temp.c
+gui/target/
+gui/.cache/
 

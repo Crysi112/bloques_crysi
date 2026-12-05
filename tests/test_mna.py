@@ -8,8 +8,9 @@ verificar valores analíticos.
 import pytest
 import numpy as np
 from bloques_crysi import (Modelo, FuenteSeno, GeneradorCodigo,
-                           SubredMNA, Nodo, Resistor, Capacitor, Inductor,
+                           SubredMNA, Nodo, Resistor,
                            VSource, ISource, Switch)
+from bloques_crysi.mna import Capacitor, Inductor
 
 
 def _hacer_circuito_rlc(R=10.0, L=1e-3, C=1e-6, dt=1e-6):

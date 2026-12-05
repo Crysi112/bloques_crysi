@@ -109,9 +109,13 @@ class Resultado(dict):
         return freqs, np.abs(fft)
 class Modelo:
     def __init__(self, dt: float = 1e-4, metodo: str = "euler",
-                 max_iter: int = 50, tol: float = 1e-9, w_opt: float = 1.0):
+                 method: int = None, max_iter: int = 50, tol: float = 1e-9, w_opt: float = 1.0):
         self.dt = float(dt)
-        self.metodo = 1 if metodo == "rk4" else 0
+        # Accept both 'metodo' (str: "euler"/"rk4") and 'method' (int: 0/1) for compatibility
+        if method is not None:
+            self.metodo = int(method)
+        else:
+            self.metodo = 1 if metodo == "rk4" else 0
         self.max_iter = int(max_iter)
         self.tol = float(tol)
         self.w_opt = float(w_opt)
@@ -356,13 +360,13 @@ class Modelo:
                 p = item.puerto
                 idx = p.indices()
                 grabar.append((item.nombre, item.canales, [int(k) for k in idx]))
-            elif hasattr(item, "tipo"):
+            elif hasattr(item, "indices"):
                 idx = item.indices()
                 canales = [f"{item.bloque.nombre}[{item.offset + k}]" for k in range(len(idx))]
                 grabar.append((item.bloque.nombre, canales, [int(k) for k in idx]))
             elif hasattr(item, "out_idx"):
                 canales = getattr(item, "NOMBRES", None)
-                if canales is None:
+                if not canales or len(canales) != item.n_out:
                     canales = [f"{item.nombre}[{k}]" for k in range(item.n_out)]
                 grabar.append((item.nombre, list(canales), [int(k) for k in item.out_idx]))
             else:
@@ -462,8 +466,12 @@ class Modelo:
         for i, sc in enumerate(visibles):
             sc.mostrar_grafico(res, ahora=(len(visibles) == 1))
         if len(visibles) > 1:
-            import matplotlib.pyplot as plt
-            plt.show(block=any(sc.bloqueo for sc in visibles))
+            try:
+                import matplotlib.pyplot as plt
+            except ImportError:
+                pass
+            else:
+                plt.show(block=any(sc.bloqueo for sc in visibles))
         return res
     @staticmethod
     def _concatenar_resultados(parciales):
@@ -696,6 +704,8 @@ class Modelo:
         idx_activo = self._bloques_activos.index(b)
         return self._param_arrays[idx_activo][indice]
     def cerrar_hw(self):
+        if not hasattr(self, "_n_bloques_c"):
+            return
         lib = libreria()
         for i in range(self._n_bloques_c):
             bc = self._bloques_c[i]

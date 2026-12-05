@@ -1,0 +1,1160 @@
+{
+  "build_core.py": {
+    "mtime": 1786783319.0,
+    "seen": 1795911452.766309,
+    "ast_hash": "32c8447aa42422395dbfe9d4434d46b8",
+    "semantic_hash": ""
+  },
+  "core_rust/Cargo.toml": {
+    "mtime": 1795330448.07464,
+    "seen": 1795911452.766317,
+    "ast_hash": "722c56217b4a8d66ef9c73694453bc0b",
+    "semantic_hash": ""
+  },
+  "core_rust/src/blocks.rs": {
+    "mtime": 1795335376.4905765,
+    "seen": 1795911452.7663202,
+    "ast_hash": "bb5e7fc3cd0138f3ae6e8f13e6064d8e",
+    "semantic_hash": ""
+  },
+  "core_rust/src/lib.rs": {
+    "mtime": 1795336963.117649,
+    "seen": 1795911452.7663221,
+    "ast_hash": "5bf1086b86de22ee99b4798d590fbb1f",
+    "semantic_hash": ""
+  },
+  "core_rust/src/mna.rs": {
+    "mtime": 1795332373.299326,
+    "seen": 1795911452.766324,
+    "ast_hash": "589ea551f18ef95b950af738aed31e74",
+    "semantic_hash": ""
+  },
+  "core_rust/src/model.rs": {
+    "mtime": 1795337031.0796812,
+    "seen": 1795911452.7663257,
+    "ast_hash": "1f79503710af1d13a7b1c5cfec533b84",
+    "semantic_hash": ""
+  },
+  "core_rust/src/solver.rs": {
+    "mtime": 1795332209.8617022,
+    "seen": 1795911452.7663276,
+    "ast_hash": "d6c650cfad5347096862fc1bb4eb3968",
+    "semantic_hash": ""
+  },
+  "ejemplos/01_maquinas_electricas/ejemplo_dc_krause.py": {
+    "mtime": 1788331300.0,
+    "seen": 1795911452.766329,
+    "ast_hash": "2ee76e57316095aa5569020d2476e0f5",
+    "semantic_hash": ""
+  },
+  "ejemplos/01_maquinas_electricas/ejemplo_induccion.py": {
+    "mtime": 1788331300.0,
+    "seen": 1795911452.7663307,
+    "ast_hash": "2eb58870fac31f1d8aa8d5df3144dd0c",
+    "semantic_hash": ""
+  },
+  "ejemplos/01_maquinas_electricas/ejemplo_induccion_krause.py": {
+    "mtime": 1788331300.0,
+    "seen": 1795911452.7663324,
+    "ast_hash": "094d5d488e7acd45b2ce0cd9e705ab66",
+    "semantic_hash": ""
+  },
+  "ejemplos/01_maquinas_electricas/ejemplo_pmac.py": {
+    "mtime": 1788331300.0,
+    "seen": 1795911452.766334,
+    "ast_hash": "dfacdf3928759e9a2ca8d9e11770634f",
+    "semantic_hash": ""
+  },
+  "ejemplos/01_maquinas_electricas/ejemplo_pmac_krause.py": {
+    "mtime": 1788331300.0,
+    "seen": 1795911452.7663355,
+    "ast_hash": "1d6d10f59aa300abc2af4fbbacd6613b",
+    "semantic_hash": ""
+  },
+  "ejemplos/01_maquinas_electricas/ejemplo_scim_pmdc.py": {
+    "mtime": 1788331300.0,
+    "seen": 1795911452.7663374,
+    "ast_hash": "5c78afba748a24c1e1239ecd7ace4790",
+    "semantic_hash": ""
+  },
+  "ejemplos/01_maquinas_electricas/ejemplo_transformada_qd.py": {
+    "mtime": 1788331300.0,
+    "seen": 1795911452.7663388,
+    "ast_hash": "046527f644e453a01074c0a855fcd66a",
+    "semantic_hash": ""
+  },
+  "ejemplos/01_maquinas_electricas/test_3hp_final.py": {
+    "mtime": 1788331300.0,
+    "seen": 1795911452.7663403,
+    "ast_hash": "bc1b3829c107cde498e0768be3267901",
+    "semantic_hash": ""
+  },
+  "ejemplos/01_maquinas_electricas/todas_las_maquinas.py": {
+    "mtime": 1788331300.0,
+    "seen": 1795911452.766342,
+    "ast_hash": "1e76a004f99657842eafd2472703b626",
+    "semantic_hash": ""
+  },
+  "ejemplos/02_sistemas_potencia/11_ieee13_cosim.py": {
+    "mtime": 1788331300.0,
+    "seen": 1795911452.7663436,
+    "ast_hash": "ffd05ff4c612c160a5d53b119ee29c88",
+    "semantic_hash": ""
+  },
+  "ejemplos/02_sistemas_potencia/demo_02_mna_bateria_completo.py": {
+    "mtime": 1788071104.0,
+    "seen": 1795911452.7663453,
+    "ast_hash": "e9853c9ddbee69889a3fbe8ca2015635",
+    "semantic_hash": ""
+  },
+  "ejemplos/02_sistemas_potencia/demo_03_norton_cosim.py": {
+    "mtime": 1788071569.0,
+    "seen": 1795911452.7663467,
+    "ast_hash": "803aa86d964cd0d6717db9255c3ba398",
+    "semantic_hash": ""
+  },
+  "ejemplos/02_sistemas_potencia/ejemplo_inversor.py": {
+    "mtime": 1788331300.0,
+    "seen": 1795911452.7663484,
+    "ast_hash": "036e12cca780a9c71deef54ca5afb345",
+    "semantic_hash": ""
+  },
+  "ejemplos/03_protecciones/13NCORDINACION.py": {
+    "mtime": 1789340486.0,
+    "seen": 1795911452.7663498,
+    "ast_hash": "d321811af648fef8901f928ce9d1cacd",
+    "semantic_hash": ""
+  },
+  "ejemplos/03_protecciones/50.py": {
+    "mtime": 1789298620.0,
+    "seen": 1795911452.7663515,
+    "ast_hash": "c579b3833ab6cc3fc74d795aca372338",
+    "semantic_hash": ""
+  },
+  "ejemplos/03_protecciones/50_51.py": {
+    "mtime": 1789338424.0,
+    "seen": 1795911452.7663534,
+    "ast_hash": "d89442fc8f3ef67517b687a901074b28",
+    "semantic_hash": ""
+  },
+  "ejemplos/03_protecciones/51.py": {
+    "mtime": 1789338424.0,
+    "seen": 1795911452.7663548,
+    "ast_hash": "145fad9758ba52534ff04d4490642abb",
+    "semantic_hash": ""
+  },
+  "ejemplos/03_protecciones/M_50_51_Motor_WEG_W22.py": {
+    "mtime": 1788988509.0,
+    "seen": 1795911452.7663562,
+    "ast_hash": "d96942f01f19040057b2613a52486458",
+    "semantic_hash": ""
+  },
+  "ejemplos/03_protecciones/Validacion_Tiempo_vs_TCC.py": {
+    "mtime": 1788996152.0,
+    "seen": 1795911452.766358,
+    "ast_hash": "44a3e285a9b12126717c64817a5f599b",
+    "semantic_hash": ""
+  },
+  "ejemplos/03_protecciones/rele.py": {
+    "mtime": 1789338424.0,
+    "seen": 1795911452.7663596,
+    "ast_hash": "96ea109cea50a3c1da891115132558a6",
+    "semantic_hash": ""
+  },
+  "ejemplos/04_control/ejemplo_integrador.py": {
+    "mtime": 1788331300.0,
+    "seen": 1795911452.766361,
+    "ast_hash": "85c5f298236bd7474b3a4f20506db2fb",
+    "semantic_hash": ""
+  },
+  "ejemplos/04_control/ejemplo_pid_planta.py": {
+    "mtime": 1788331300.0,
+    "seen": 1795911452.7663627,
+    "ast_hash": "8f771f95ac988e9dd44f53f1b43b707b",
+    "semantic_hash": ""
+  },
+  "ejemplos/04_control/ejemplo_pll.py": {
+    "mtime": 1788331300.0,
+    "seen": 1795911452.7663639,
+    "ast_hash": "ace440d2b036cfacffbc95f407e11ba0",
+    "semantic_hash": ""
+  },
+  "ejemplos/04_control/ejemplo_scopes.py": {
+    "mtime": 1788331300.0,
+    "seen": 1795911452.7663655,
+    "ast_hash": "3cd0fe0781b845a3da9e787a5d1a4f1a",
+    "semantic_hash": ""
+  },
+  "ejemplos/05_almacenamiento/ejemplo_bateria.py": {
+    "mtime": 1788331300.0,
+    "seen": 1795911452.766367,
+    "ast_hash": "f5435d9922d5e72f8bf914d127134044",
+    "semantic_hash": ""
+  },
+  "ejemplos/05_almacenamiento/ejemplo_panel_bateria.py": {
+    "mtime": 1788331300.0,
+    "seen": 1795911452.7663686,
+    "ast_hash": "5dc8438faa539d2fc04c34c7819513a0",
+    "semantic_hash": ""
+  },
+  "ejemplos/06_hil/07_hil_motor.py": {
+    "mtime": 1794704937.7937863,
+    "seen": 1795911452.76637,
+    "ast_hash": "1eac781d8f4912d334f63587081a95c7",
+    "semantic_hash": ""
+  },
+  "ejemplos/06_hil/08_hil_pruebas_cd.py": {
+    "mtime": 1795304428.1856663,
+    "seen": 1795911452.7663715,
+    "ast_hash": "75b94ca74c95d4b8be77841321c66668",
+    "semantic_hash": ""
+  },
+  "ejemplos/06_hil/09_caracterizacion_generador.py": {
+    "mtime": 1795304428.1866667,
+    "seen": 1795911452.7663734,
+    "ast_hash": "3fb76259755293ee57728f66255d2ed5",
+    "semantic_hash": ""
+  },
+  "ejemplos/06_hil/10_ajuste_generador.py": {
+    "mtime": 1795296864.3894987,
+    "seen": 1795911452.7663746,
+    "ast_hash": "cd1123174c6c54a875beb81925c56906",
+    "semantic_hash": ""
+  },
+  "ejemplos/06_hil/11_carga_generador.py": {
+    "mtime": 1795304428.1876657,
+    "seen": 1795911452.7663763,
+    "ast_hash": "6916fe81b52a72f1955906c01bbf1972",
+    "semantic_hash": ""
+  },
+  "ejemplos/06_hil/12_curva_fina.py": {
+    "mtime": 1795304428.1776705,
+    "seen": 1795911452.7663777,
+    "ast_hash": "95cd5185f04f6bdb651ee87ed6e462ab",
+    "semantic_hash": ""
+  },
+  "ejemplos/06_hil/13_ver_vivo.py": {
+    "mtime": 1795304428.17867,
+    "seen": 1795911452.7663794,
+    "ast_hash": "70a46a0918c8b31bbebbb765b5d93f6e",
+    "semantic_hash": ""
+  },
+  "ejemplos/06_hil/14_curva_fina_live.py": {
+    "mtime": 1795304428.1796699,
+    "seen": 1795911452.7663808,
+    "ast_hash": "48fe8842a8adca8c3bc63c469b528158",
+    "semantic_hash": ""
+  },
+  "ejemplos/06_hil/15_constante.py": {
+    "mtime": 1795304428.180669,
+    "seen": 1795911452.7663822,
+    "ast_hash": "08251c508814a42a10c87915845f7ea5",
+    "semantic_hash": ""
+  },
+  "ejemplos/06_hil/16_diag_motor.py": {
+    "mtime": 1795304428.1816692,
+    "seen": 1795911452.766384,
+    "ast_hash": "2d02857e969672aa8344ee2f989b67fd",
+    "semantic_hash": ""
+  },
+  "ejemplos/06_hil/17_test_pwm.py": {
+    "mtime": 1795304428.1826682,
+    "seen": 1795911452.7663863,
+    "ast_hash": "32d8cc6d9880d35a7dcd9f743edc34e7",
+    "semantic_hash": ""
+  },
+  "ejemplos/06_hil/PRUEBAS.py": {
+    "mtime": 1795304428.1846669,
+    "seen": 1795911452.7663877,
+    "ast_hash": "9511fe1cbb9b5c3babd9ca18a07b10c6",
+    "semantic_hash": ""
+  },
+  "ejemplos/06_hil/panel_vivo.py": {
+    "mtime": 1795304428.1836677,
+    "seen": 1795911452.7663891,
+    "ast_hash": "60ba1cb7fb1b7b1533a9c808fd7a61af",
+    "semantic_hash": ""
+  },
+  "ejemplos/07_mna/One.py": {
+    "mtime": 1788331300.0,
+    "seen": 1795911452.7663908,
+    "ast_hash": "5fb32ef9b2bf830200cba6eae78df303",
+    "semantic_hash": ""
+  },
+  "ejemplos/07_mna/buck_mna_guia.py": {
+    "mtime": 1788331300.0,
+    "seen": 1795911452.7663922,
+    "ast_hash": "6923cacc6b16d2a30aee5ef45cab6a60",
+    "semantic_hash": ""
+  },
+  "ejemplos/07_mna/debug_buck.py": {
+    "mtime": 1788331300.0,
+    "seen": 1795911452.7663937,
+    "ast_hash": "dca0a103b277410de35f1b9c97934a1a",
+    "semantic_hash": ""
+  },
+  "ejemplos/07_mna/demo_buck_mna.py": {
+    "mtime": 1788331300.0,
+    "seen": 1795911452.7663953,
+    "ast_hash": "d2567c6d988c4a42d2993f02724fcb55",
+    "semantic_hash": ""
+  },
+  "ejemplos/07_mna/demo_mna_switch_diodo.py": {
+    "mtime": 1788331300.0,
+    "seen": 1795911452.766397,
+    "ast_hash": "b00ac51a60594f413f5037329f5b78e6",
+    "semantic_hash": ""
+  },
+  "ejemplos/08_electronica_potencia/analisis_pwm_ir2110.py": {
+    "mtime": 1795304428.1906643,
+    "seen": 1795911452.7663984,
+    "ast_hash": "d793e5b06da2b6b4332d057430dd344e",
+    "semantic_hash": ""
+  },
+  "ejemplos/08_electronica_potencia/analisis_pwm_ir2110_2ch.py": {
+    "mtime": 1795304428.1916642,
+    "seen": 1795911452.7664,
+    "ast_hash": "5b4fa514324e80c70946b675f325cd53",
+    "semantic_hash": ""
+  },
+  "ejemplos/08_electronica_potencia/ejemplo_LC.py": {
+    "mtime": 1795304428.1926627,
+    "seen": 1795911452.7664013,
+    "ast_hash": "172eace39dbe1e0889ccf8e925cd875a",
+    "semantic_hash": ""
+  },
+  "ejemplos/08_electronica_potencia/ejemplo_R.py": {
+    "mtime": 1795304428.1936617,
+    "seen": 1795911452.766403,
+    "ast_hash": "ef4397d70752908a6d4ef43fee1aef71",
+    "semantic_hash": ""
+  },
+  "ejemplos/08_electronica_potencia/ejemplo_RC.py": {
+    "mtime": 1795304428.194662,
+    "seen": 1795911452.7664046,
+    "ast_hash": "7fa711d2bbf092f692f6e9307437160f",
+    "semantic_hash": ""
+  },
+  "ejemplos/08_electronica_potencia/ejemplo_RL.py": {
+    "mtime": 1795304428.194662,
+    "seen": 1795911452.7664058,
+    "ast_hash": "39396deb079ec9c901106f0d12bf2095",
+    "semantic_hash": ""
+  },
+  "ejemplos/08_electronica_potencia/ejemplo_RLC.py": {
+    "mtime": 1795304428.1956604,
+    "seen": 1795911452.7664077,
+    "ast_hash": "7a646b2e120aaa83999f2fa5c19938b1",
+    "semantic_hash": ""
+  },
+  "gui/Cargo.toml": {
+    "mtime": 1795945854.1472588,
+    "seen": 1795945932.328139,
+    "ast_hash": "ad6366f5c87d677501a8e352d8a83b91",
+    "semantic_hash": ""
+  },
+  "gui/modelo_hospital.json": {
+    "mtime": 1795312382.8623552,
+    "seen": 1795911452.7664108,
+    "ast_hash": "fb02cedceb29790cd1d7a607c4c98b4f",
+    "semantic_hash": ""
+  },
+  "gui/modelo_hospital_run.json": {
+    "mtime": 1795307358.2315676,
+    "seen": 1795911452.7664123,
+    "ast_hash": "d2467c34005faaf75f8dfd9ce315ff2a",
+    "semantic_hash": ""
+  },
+  "gui/modelo_mija_cd.json": {
+    "mtime": 1795332863.528995,
+    "seen": 1795911452.766414,
+    "ast_hash": "5b224b06d4ba5781ca07d09c438dda4a",
+    "semantic_hash": ""
+  },
+  "gui/modelo_mija_cd_current.json": {
+    "mtime": 1795335290.5332663,
+    "seen": 1795911452.7664154,
+    "ast_hash": "746e978f585972fd29ed12e72b89b534",
+    "semantic_hash": ""
+  },
+  "gui/modelo_mija_cd_fixed.json": {
+    "mtime": 1795334177.8550465,
+    "seen": 1795911452.7664168,
+    "ast_hash": "58d30045b88a011a7fdff59b30e07df4",
+    "semantic_hash": ""
+  },
+  "gui/modelo_mija_cd_mecanico.json": {
+    "mtime": 1795335196.4703157,
+    "seen": 1795911452.7664185,
+    "ast_hash": "e6a1359266f7f0f0f8c85cda21372db2",
+    "semantic_hash": ""
+  },
+  "gui/modelo_mija_cd_run.json": {
+    "mtime": 1795305914.5157,
+    "seen": 1795911452.7664201,
+    "ast_hash": "519bf3535b7217e98a808ae46b16bc50",
+    "semantic_hash": ""
+  },
+  "gui/modelo_mija_cd_v2.json": {
+    "mtime": 1795334351.3720264,
+    "seen": 1795911452.7664218,
+    "ast_hash": "f10525b0a42276d56695073c1335bbba",
+    "semantic_hash": ""
+  },
+  "gui/modelo_mija_cd_v3.json": {
+    "mtime": 1795334470.902953,
+    "seen": 1795911452.7664232,
+    "ast_hash": "6cccb8111adf2c5a2efab096f752dfb7",
+    "semantic_hash": ""
+  },
+  "gui/modelo_mija_cd_v4.json": {
+    "mtime": 1795334752.243141,
+    "seen": 1795911452.766425,
+    "ast_hash": "a27f3c5e6d6678f11ad7365f09baf757",
+    "semantic_hash": ""
+  },
+  "gui/modelo_mija_cd_v4_debug.json": {
+    "mtime": 1795334882.017354,
+    "seen": 1795911452.7664266,
+    "ast_hash": "cd6ccc57ee855342372c4b2a8b2a1bcc",
+    "semantic_hash": ""
+  },
+  "gui/modelo_mija_cd_v5.json": {
+    "mtime": 1795334994.0677762,
+    "seen": 1795911452.7664282,
+    "ast_hash": "d831cb2afbcf8b6a4591a154b13afec2",
+    "semantic_hash": ""
+  },
+  "gui/modelo_mija_cd_v6.json": {
+    "mtime": 1795335069.8698225,
+    "seen": 1795911452.7664297,
+    "ast_hash": "612c1798ee0c661715c0309f726f7e1b",
+    "semantic_hash": ""
+  },
+  "gui/resultado.json": {
+    "mtime": 1795414773.1703181,
+    "seen": 1795911452.7664313,
+    "ast_hash": "4d36be2f8931d7a638b0d8d2e4d21e35",
+    "semantic_hash": ""
+  },
+  "gui/resultados_hospital.json": {
+    "mtime": 1795312470.8579426,
+    "seen": 1795911452.766433,
+    "ast_hash": "80489571019be5f3aa08a8f4dcfc565a",
+    "semantic_hash": ""
+  },
+  "gui/resultados_mija_cd.json": {
+    "mtime": 1795333061.7595108,
+    "seen": 1795911452.7664347,
+    "ast_hash": "d364f416fcded2eac8c29179bf5a5e4b",
+    "semantic_hash": ""
+  },
+  "gui/resultados_mija_cd_current.json": {
+    "mtime": 1795335308.0144193,
+    "seen": 1795911452.766436,
+    "ast_hash": "91679577265e6e0044240724daeefdea",
+    "semantic_hash": ""
+  },
+  "gui/resultados_mija_cd_fixed.json": {
+    "mtime": 1795334186.6091194,
+    "seen": 1795911452.7664378,
+    "ast_hash": "6eab67bfbd6f4fd5b7055a77fafa67f2",
+    "semantic_hash": ""
+  },
+  "gui/resultados_mija_cd_mecanico.json": {
+    "mtime": 1795335213.0339725,
+    "seen": 1795911452.7664394,
+    "ast_hash": "2fc287bfaa2720346f56203eccb634d6",
+    "semantic_hash": ""
+  },
+  "gui/resultados_mija_cd_v2.json": {
+    "mtime": 1795334380.5014725,
+    "seen": 1795911452.7664409,
+    "ast_hash": "2d68e60d19f5c3640ce2d4b53df6c418",
+    "semantic_hash": ""
+  },
+  "gui/resultados_mija_cd_v3.json": {
+    "mtime": 1795334483.9117024,
+    "seen": 1795911452.7664425,
+    "ast_hash": "7853c0ff83aab3b3dd075a83213a95dd",
+    "semantic_hash": ""
+  },
+  "gui/resultados_mija_cd_v4.json": {
+    "mtime": 1795334763.4281676,
+    "seen": 1795911452.766444,
+    "ast_hash": "696f5fe02b341983ebe693b761f5e7ca",
+    "semantic_hash": ""
+  },
+  "gui/resultados_mija_cd_v4_debug.json": {
+    "mtime": 1795334893.1101055,
+    "seen": 1795911452.7664459,
+    "ast_hash": "c7e711c27d4dcb58ee674c121c198a9d",
+    "semantic_hash": ""
+  },
+  "gui/resultados_mija_cd_v5.json": {
+    "mtime": 1795335008.416326,
+    "seen": 1795911452.7664473,
+    "ast_hash": "16593b1fbbb94c2c64052817cced600e",
+    "semantic_hash": ""
+  },
+  "gui/resultados_mija_cd_v6.json": {
+    "mtime": 1795335082.6770787,
+    "seen": 1795911452.766449,
+    "ast_hash": "217bd71248d2eb8543c53e7a76489385",
+    "semantic_hash": ""
+  },
+  "gui/runner.py": {
+    "mtime": 1795935563.5300398,
+    "seen": 1795935586.6132798,
+    "ast_hash": "d9ffb0a630a75f446785a90abbd7734e",
+    "semantic_hash": ""
+  },
+  "gui/src/main.rs": {
+    "mtime": 1795949525.741704,
+    "seen": 1795949532.3890092,
+    "ast_hash": "11846672842ea98f7cbd07592f094641",
+    "semantic_hash": ""
+  },
+  "pre_simulacion.py": {
+    "mtime": 1795318803.6401498,
+    "seen": 1795911452.7664547,
+    "ast_hash": "ab61c209b7e4bcd87989248e538d0a07",
+    "semantic_hash": ""
+  },
+  "pre_simulacion_completa.py": {
+    "mtime": 1795319020.4937298,
+    "seen": 1795911452.7664564,
+    "ast_hash": "d347cf0c92f13dd6e50cb7128b6bbfc6",
+    "semantic_hash": ""
+  },
+  "pyproject.toml": {
+    "mtime": 1795328946.867364,
+    "seen": 1795911452.7664578,
+    "ast_hash": "25089ae7dc216811ccf321c48ab9c0ad",
+    "semantic_hash": ""
+  },
+  "src/bloques_crysi/__init__.py": {
+    "mtime": 1795336636.7802846,
+    "seen": 1795911452.7664595,
+    "ast_hash": "73eff0a98aa40c340b5d56e9d7f218ef",
+    "semantic_hash": ""
+  },
+  "src/bloques_crysi/_clib.py": {
+    "mtime": 1788332123.0,
+    "seen": 1795911452.7664611,
+    "ast_hash": "954a4d3753f52456294edbebe247e559",
+    "semantic_hash": ""
+  },
+  "src/bloques_crysi/_contexto.py": {
+    "mtime": 1788332123.0,
+    "seen": 1795911452.766463,
+    "ast_hash": "c1ea0e0143b76883d4156d624fde0fd0",
+    "semantic_hash": ""
+  },
+  "src/bloques_crysi/_core.py": {
+    "mtime": 1795334148.2324274,
+    "seen": 1795911452.7664645,
+    "ast_hash": "1f1578c6982bd07f0edda129d53c740b",
+    "semantic_hash": ""
+  },
+  "src/bloques_crysi/backend_numpy.py": {
+    "mtime": 1795326978.008297,
+    "seen": 1795911452.766466,
+    "ast_hash": "5047df5f21ee06fd9ff6915f19903451",
+    "semantic_hash": ""
+  },
+  "src/bloques_crysi/baterias.py": {
+    "mtime": 1788332123.0,
+    "seen": 1795911452.7664676,
+    "ast_hash": "af1687b90dd2543b1515181406f36b73",
+    "semantic_hash": ""
+  },
+  "src/bloques_crysi/bloques.py": {
+    "mtime": 1795326185.5290606,
+    "seen": 1795911452.766469,
+    "ast_hash": "0bf0d5f0b04a44a71d065689160045b8",
+    "semantic_hash": ""
+  },
+  "src/bloques_crysi/codegen.py": {
+    "mtime": 1788394235.0,
+    "seen": 1795911452.7664707,
+    "ast_hash": "eb448f7c4badf21eb9131e2ddd454304",
+    "semantic_hash": ""
+  },
+  "src/bloques_crysi/core/block_core.c": {
+    "mtime": 1795317477.0876942,
+    "seen": 1795911452.766472,
+    "ast_hash": "e87316172b414b9291e1b62351de775c",
+    "semantic_hash": ""
+  },
+  "src/bloques_crysi/core/block_core.h": {
+    "mtime": 1789346196.0,
+    "seen": 1795911452.7664738,
+    "ast_hash": "d53011f284186671bc25bf13506e9b47",
+    "semantic_hash": ""
+  },
+  "src/bloques_crysi/core/serial_win.h": {
+    "mtime": 1795304132.713812,
+    "seen": 1795911452.7664752,
+    "ast_hash": "dec6b45f8bf10b5a271819173457b7aa",
+    "semantic_hash": ""
+  },
+  "src/bloques_crysi/hardware.py": {
+    "mtime": 1795304132.7947664,
+    "seen": 1795911452.7664769,
+    "ast_hash": "dd76a85a6bf9acca4628b90619c26327",
+    "semantic_hash": ""
+  },
+  "src/bloques_crysi/maquinas.py": {
+    "mtime": 1795325781.973381,
+    "seen": 1795911452.7664783,
+    "ast_hash": "969c4be0086c992adf5550ccfcfc623d",
+    "semantic_hash": ""
+  },
+  "src/bloques_crysi/mna.py": {
+    "mtime": 1795326966.6859095,
+    "seen": 1795911452.76648,
+    "ast_hash": "d543f44e26b89d539b80187fb94f49ea",
+    "semantic_hash": ""
+  },
+  "src/bloques_crysi/modelo.py": {
+    "mtime": 1795317153.4663475,
+    "seen": 1795911452.7664814,
+    "ast_hash": "8b5946e22cc57d6cad625031eff1c44d",
+    "semantic_hash": ""
+  },
+  "src/bloques_crysi/modelo_rust.py": {
+    "mtime": 1795935027.826749,
+    "seen": 1795935049.7516115,
+    "ast_hash": "1052869e9756fe9d616bdbe0eaf4b450",
+    "semantic_hash": ""
+  },
+  "src/bloques_crysi/opcodes.py": {
+    "mtime": 1795325911.2498689,
+    "seen": 1795911452.7664845,
+    "ast_hash": "8b15d9019a921a9afc2adf8f8d4a66a9",
+    "semantic_hash": ""
+  },
+  "src/bloques_crysi/potencia.py": {
+    "mtime": 1795334714.5886102,
+    "seen": 1795911452.766486,
+    "ast_hash": "866fb5f5044a0dab118c9bfbe6c8fc09",
+    "semantic_hash": ""
+  },
+  "src/bloques_crysi/protecciones.py": {
+    "mtime": 1789349920.0,
+    "seen": 1795911452.7664876,
+    "ast_hash": "ab0ecba0d6255a7a24d18129d1433125",
+    "semantic_hash": ""
+  },
+  "src/bloques_crysi/puertos.py": {
+    "mtime": 1788395851.0,
+    "seen": 1795911452.766489,
+    "ast_hash": "5a54eded911ba84624e4d04f32fd0788",
+    "semantic_hash": ""
+  },
+  "src/bloques_crysi/pwm.py": {
+    "mtime": 1788332123.0,
+    "seen": 1795911452.7664907,
+    "ast_hash": "ab7a8e0b2d74385203a4b2b54dfca1c4",
+    "semantic_hash": ""
+  },
+  "src/bloques_crysi/red/__init__.py": {
+    "mtime": 1788332123.0,
+    "seen": 1795911452.7664921,
+    "ast_hash": "43109331b9cb9212bd8dc34ac584b602",
+    "semantic_hash": ""
+  },
+  "src/bloques_crysi/red/adaptador_opendss.py": {
+    "mtime": 1788996559.0,
+    "seen": 1795911452.7664938,
+    "ast_hash": "8bd5489b39b432cce7a0c21b73fd56bd",
+    "semantic_hash": ""
+  },
+  "src/bloques_crysi/red/adaptador_pandapower.py": {
+    "mtime": 1788394707.0,
+    "seen": 1795911452.766495,
+    "ast_hash": "33518e72f7f108e308f8cd8ac21032ee",
+    "semantic_hash": ""
+  },
+  "src/bloques_crysi/red/backend_base.py": {
+    "mtime": 1788332123.0,
+    "seen": 1795911452.7664967,
+    "ast_hash": "d1650681a08b34bd326724f65eedf95b",
+    "semantic_hash": ""
+  },
+  "src/bloques_crysi/red/co_simulador.py": {
+    "mtime": 1788332123.0,
+    "seen": 1795911452.7664983,
+    "ast_hash": "0347124384a4d7fe89af8bacd02e1486",
+    "semantic_hash": ""
+  },
+  "src/bloques_crysi/red/norton.py": {
+    "mtime": 1788396617.0,
+    "seen": 1795911452.7664995,
+    "ast_hash": "b81a406e8753352c2f9d2587a25f32b9",
+    "semantic_hash": ""
+  },
+  "src/bloques_crysi/red/unidades.py": {
+    "mtime": 1788332123.0,
+    "seen": 1795911452.7665014,
+    "ast_hash": "bbcf4e0e8b203f1c68491ec52b6673c9",
+    "semantic_hash": ""
+  },
+  "src/bloques_crysi/scope.py": {
+    "mtime": 1788396595.0,
+    "seen": 1795911452.7665029,
+    "ast_hash": "231fc087f5345ac264cfeb9cba60941d",
+    "semantic_hash": ""
+  },
+  "src/bloques_crysi/solar.py": {
+    "mtime": 1788332123.0,
+    "seen": 1795911452.7665048,
+    "ast_hash": "a225405abf125a86d3cf990b134ab1e4",
+    "semantic_hash": ""
+  },
+  "src/bloques_crysi/subsistemas.py": {
+    "mtime": 1788332123.0,
+    "seen": 1795911452.7665062,
+    "ast_hash": "837bfd03bba825d022c651d289cef00d",
+    "semantic_hash": ""
+  },
+  "src/bloques_crysi/tcc.py": {
+    "mtime": 1788996574.0,
+    "seen": 1795911452.7665079,
+    "ast_hash": "457537e4115d438389c5f9c7ae3449f2",
+    "semantic_hash": ""
+  },
+  "tests/__init__.py": {
+    "mtime": 1786783498.0,
+    "seen": 1795911452.7665093,
+    "ast_hash": "d41d8cd98f00b204e9800998ecf8427e",
+    "semantic_hash": ""
+  },
+  "tests/helpers.py": {
+    "mtime": 1786783540.0,
+    "seen": 1795911452.7665112,
+    "ast_hash": "0edc72bbde49ab7b9b9616101db0f75d",
+    "semantic_hash": ""
+  },
+  "tests/red/__init__.py": {
+    "mtime": 1787272535.0,
+    "seen": 1795911452.7665124,
+    "ast_hash": "6fcdeb890270f6d55b3add6da6e42308",
+    "semantic_hash": ""
+  },
+  "tests/red/test_adaptador_opendss.py": {
+    "mtime": 1787275019.0,
+    "seen": 1795911452.766514,
+    "ast_hash": "c8cbd6a8702639b41df9045939956a20",
+    "semantic_hash": ""
+  },
+  "tests/red/test_adaptador_pandapower.py": {
+    "mtime": 1787273274.0,
+    "seen": 1795911452.7665157,
+    "ast_hash": "cd1bd6e262d2a979aba2824010689a4b",
+    "semantic_hash": ""
+  },
+  "tests/red/test_backend_base.py": {
+    "mtime": 1787276484.0,
+    "seen": 1795911452.7665174,
+    "ast_hash": "2cf0369785bc1ff9741d928ac2457c94",
+    "semantic_hash": ""
+  },
+  "tests/red/test_co_simulador.py": {
+    "mtime": 1787286872.0,
+    "seen": 1795911452.766519,
+    "ast_hash": "1d188b8c6e9cc8f5bec705478843a6b7",
+    "semantic_hash": ""
+  },
+  "tests/red/test_unidades.py": {
+    "mtime": 1787273322.0,
+    "seen": 1795911452.7665205,
+    "ast_hash": "0cd3b856897f6f5f27cd5340eb2535c3",
+    "semantic_hash": ""
+  },
+  "tests/test_algebraico.py": {
+    "mtime": 1787120888.0,
+    "seen": 1795911452.7665222,
+    "ast_hash": "756bc6a3aefc9965072c11c903e3b228",
+    "semantic_hash": ""
+  },
+  "tests/test_bateria_ecm.py": {
+    "mtime": 1787991157.0,
+    "seen": 1795911452.7665236,
+    "ast_hash": "6b42357657c2c7b9ae6d539e6a63b114",
+    "semantic_hash": ""
+  },
+  "tests/test_baterias.py": {
+    "mtime": 1787125906.0,
+    "seen": 1795911452.7665253,
+    "ast_hash": "f101b40ccfd3f044affb955e7a948a77",
+    "semantic_hash": ""
+  },
+  "tests/test_benchmark.py": {
+    "mtime": 1786783846.0,
+    "seen": 1795911452.7665267,
+    "ast_hash": "d709527e54a520643a00f77ba1a7cb05",
+    "semantic_hash": ""
+  },
+  "tests/test_cerebro.py": {
+    "mtime": 1787169898.0,
+    "seen": 1795911452.7665284,
+    "ast_hash": "ee8ab2f6fb4326152f19b92276e725e8",
+    "semantic_hash": ""
+  },
+  "tests/test_codegen.py": {
+    "mtime": 1787990475.0,
+    "seen": 1795911452.7665298,
+    "ast_hash": "d5693b65a513790ef8bd49de98ff1507",
+    "semantic_hash": ""
+  },
+  "tests/test_conectivos.py": {
+    "mtime": 1787174210.0,
+    "seen": 1795911452.7665315,
+    "ast_hash": "6b88f3863e3e360c0160f2aafd46f95d",
+    "semantic_hash": ""
+  },
+  "tests/test_control.py": {
+    "mtime": 1786958752.0,
+    "seen": 1795911452.7665331,
+    "ast_hash": "8d71f62ae43e319b834beb8b9edf7b43",
+    "semantic_hash": ""
+  },
+  "tests/test_diodo_mna.py": {
+    "mtime": 1788073228.0,
+    "seen": 1795911452.7665346,
+    "ast_hash": "a2e4e3b639fb6931793577657bc85e38",
+    "semantic_hash": ""
+  },
+  "tests/test_entorno.py": {
+    "mtime": 1787170591.0,
+    "seen": 1795911452.7665362,
+    "ast_hash": "59b485343a6aa2ff82e45d73fb3a3c7b",
+    "semantic_hash": ""
+  },
+  "tests/test_eventos.py": {
+    "mtime": 1787126439.0,
+    "seen": 1795911452.7665377,
+    "ast_hash": "ff536ecadda80dac23d61e084d9ecb66",
+    "semantic_hash": ""
+  },
+  "tests/test_fisica.py": {
+    "mtime": 1787170359.0,
+    "seen": 1795911452.7665396,
+    "ast_hash": "a6a908ff37fd3fffdcd4b426894a2e50",
+    "semantic_hash": ""
+  },
+  "tests/test_interruptores.py": {
+    "mtime": 1787121780.0,
+    "seen": 1795911452.7665408,
+    "ast_hash": "eff55abe1770261b69e1a68acbe3c593",
+    "semantic_hash": ""
+  },
+  "tests/test_maquinas.py": {
+    "mtime": 1787116751.0,
+    "seen": 1795911452.7665427,
+    "ast_hash": "30c57be6bb3e25bef0a659f37b5c3d8d",
+    "semantic_hash": ""
+  },
+  "tests/test_mecanica.py": {
+    "mtime": 1787002299.0,
+    "seen": 1795911452.7665439,
+    "ast_hash": "6928c42cce2371ea394acad7408a6271",
+    "semantic_hash": ""
+  },
+  "tests/test_mna.py": {
+    "mtime": 1788045524.0,
+    "seen": 1795911452.7665453,
+    "ast_hash": "11789077059d5985fdda6730e0837676",
+    "semantic_hash": ""
+  },
+  "tests/test_multirate.py": {
+    "mtime": 1786869467.0,
+    "seen": 1795911452.7665472,
+    "ast_hash": "4c48d823aa37cd4d51f8e363f1ad56a3",
+    "semantic_hash": ""
+  },
+  "tests/test_paso.py": {
+    "mtime": 1787120756.0,
+    "seen": 1795911452.7665486,
+    "ast_hash": "669868d6efbb522a915c40a4abfabf0f",
+    "semantic_hash": ""
+  },
+  "tests/test_pll.py": {
+    "mtime": 1786961477.0,
+    "seen": 1795911452.7665503,
+    "ast_hash": "9361f08f48a3c63c0572ab1822c463e1",
+    "semantic_hash": ""
+  },
+  "tests/test_potencia.py": {
+    "mtime": 1787118310.0,
+    "seen": 1795911452.7665517,
+    "ast_hash": "01b936056f68f135e337b9d7aebd1899",
+    "semantic_hash": ""
+  },
+  "tests/test_protecciones.py": {
+    "mtime": 1789261903.0,
+    "seen": 1795911452.7665536,
+    "ast_hash": "f86e6f36282ebe1190487fac45f44d7a",
+    "semantic_hash": ""
+  },
+  "tests/test_puente.py": {
+    "mtime": 1788332788.0,
+    "seen": 1795911452.7665553,
+    "ast_hash": "89949eb0214996c6ee6ba535bbe301d6",
+    "semantic_hash": ""
+  },
+  "tests/test_pwm.py": {
+    "mtime": 1786918514.0,
+    "seen": 1795911452.766557,
+    "ast_hash": "4c4f3b2dd1e9264f2de059ce44e9fba3",
+    "semantic_hash": ""
+  },
+  "tests/test_qd_transform.py": {
+    "mtime": 1787257837.0,
+    "seen": 1795911452.7665586,
+    "ast_hash": "f6aa35d599205feed677fc993fd009ec",
+    "semantic_hash": ""
+  },
+  "tests/test_saturacion.py": {
+    "mtime": 1787122165.0,
+    "seen": 1795911452.7665603,
+    "ast_hash": "438928209c180dced88e1e6be2b29ea1",
+    "semantic_hash": ""
+  },
+  "tests/test_scope_tiempo_real.py": {
+    "mtime": 1787131866.0,
+    "seen": 1795911452.7665617,
+    "ast_hash": "04bd058d2337a1419a337e0a4fd81067",
+    "semantic_hash": ""
+  },
+  "tests/test_sensor3v.py": {
+    "mtime": 1787124294.0,
+    "seen": 1795911452.7665634,
+    "ast_hash": "42f532b310edf61606e1f042abb2db43",
+    "semantic_hash": ""
+  },
+  "tests/test_sensores.py": {
+    "mtime": 1787119625.0,
+    "seen": 1795911452.7665648,
+    "ast_hash": "96c04ee6bf422bea31a04eaa20e2fb93",
+    "semantic_hash": ""
+  },
+  "tests/test_solar.py": {
+    "mtime": 1787004367.0,
+    "seen": 1795911452.7665665,
+    "ast_hash": "f9710a8c12dfd721f051eb47e9385e27",
+    "semantic_hash": ""
+  },
+  "tests/test_termico.py": {
+    "mtime": 1787122938.0,
+    "seen": 1795911452.7665682,
+    "ast_hash": "142ba1e698fc6678faad8b739ba0d97b",
+    "semantic_hash": ""
+  },
+  "tests/test_validacion.py": {
+    "mtime": 1786783644.0,
+    "seen": 1795911452.7665694,
+    "ast_hash": "243b7a4a40faf302a4cc038a65d936dd",
+    "semantic_hash": ""
+  },
+  ".opencode/agents/arquitecto.md": {
+    "mtime": 1795582245.804004,
+    "seen": 1795911452.7665713,
+    "ast_hash": "f2c1ee73c4696f6a3b05d284406bafb5",
+    "semantic_hash": ""
+  },
+  ".opencode/agents/orquestador.md": {
+    "mtime": 1795582244.250669,
+    "seen": 1795911452.7665727,
+    "ast_hash": "3043274ce4e26500fa28c636dddf3027",
+    "semantic_hash": ""
+  },
+  ".opencode/agents/programador.md": {
+    "mtime": 1795581485.1287897,
+    "seen": 1795911452.7665746,
+    "ast_hash": "d168973ac6bc9c3d6bba1b78d54e4b82",
+    "semantic_hash": ""
+  },
+  ".opencode/agents/revisor.md": {
+    "mtime": 1795581494.3875425,
+    "seen": 1795911452.766576,
+    "ast_hash": "6997eb1b01b30664765f149bc11c102e",
+    "semantic_hash": ""
+  },
+  "AGENTS.md": {
+    "mtime": 1795911641.2592268,
+    "seen": 1795911832.5765362,
+    "ast_hash": "ee15bfa178efc6da65f84ee3d8555817",
+    "semantic_hash": ""
+  },
+  "core_rust/README.md": {
+    "mtime": 1795329058.8442056,
+    "seen": 1795911452.7665792,
+    "ast_hash": "a4472ed56e0c5e242c737d79b0e029d2",
+    "semantic_hash": ""
+  },
+  "docs/diseno_red.md": {
+    "mtime": 1788408351.0,
+    "seen": 1795911452.766581,
+    "ast_hash": "6a8c53024985f7aced1c70c1e8934c76",
+    "semantic_hash": ""
+  },
+  "docs/img/tcc_interactiva_ieee13.html": {
+    "mtime": 1789348174.0,
+    "seen": 1795911452.7665823,
+    "ast_hash": "4ac8aa01960152ec937a5b8b2c01c97d",
+    "semantic_hash": ""
+  },
+  "docs/phase1_commonly_used_math_operations.md": {
+    "mtime": 1795316909.1146362,
+    "seen": 1795911452.766584,
+    "ast_hash": "1cec36f5f5ee91c9d66660f8b39c041d",
+    "semantic_hash": ""
+  },
+  "docs/phase2_sources.md": {
+    "mtime": 1795316971.974584,
+    "seen": 1795911452.7665856,
+    "ast_hash": "8d1e2fa4dd494f528b02645c882c8389",
+    "semantic_hash": ""
+  },
+  "docs/phase3_continuous_discrete.md": {
+    "mtime": 1795316988.101436,
+    "seen": 1795911452.7665868,
+    "ast_hash": "21fdb39bc10ca49d554693ffd9bbefe1",
+    "semantic_hash": ""
+  },
+  "docs/phase4_discontinuities_logic_lookup.md": {
+    "mtime": 1795317012.7311585,
+    "seen": 1795911452.7665908,
+    "ast_hash": "bb909fb0759153a02067bbebfe33663f",
+    "semantic_hash": ""
+  },
+  "docs/phase5_signal_routing_sinks.md": {
+    "mtime": 1795317029.3869686,
+    "seen": 1795911452.7665925,
+    "ast_hash": "6b756c82896d4d657e115a22463c1a97",
+    "semantic_hash": ""
+  },
+  "docs/phase6_simscape_electrical.md": {
+    "mtime": 1795317049.9524364,
+    "seen": 1795911452.7665937,
+    "ast_hash": "a6c793b6048a55c5509231382f1f0799",
+    "semantic_hash": ""
+  },
+  "docs/phase7_remaining_libraries.md": {
+    "mtime": 1795317065.9455647,
+    "seen": 1795911452.7665956,
+    "ast_hash": "ddb4a73b7c90aba0962b1e27394dfad8",
+    "semantic_hash": ""
+  },
+  "docs/simulink_block_reference.md": {
+    "mtime": 1795316750.5834782,
+    "seen": 1795911452.766597,
+    "ast_hash": "b430fa61bfc06a79b34a95b061f613ca",
+    "semantic_hash": ""
+  },
+  "docs/simulink_to_bloques_crysi_mapping.md": {
+    "mtime": 1795325799.5805316,
+    "seen": 1795911452.7665987,
+    "ast_hash": "513131372c9ce7d6a2995c33f9e238db",
+    "semantic_hash": ""
+  },
+  "docs/superpowers/specs/2026-09-13-protecciones-backend-c-design.md": {
+    "mtime": 1789361338.0,
+    "seen": 1795911452.7666001,
+    "ast_hash": "3df3fb99dad8a538d2e6f3b67930fcdb",
+    "semantic_hash": ""
+  },
+  "docs/superpowers/specs/2026-09-14-protecciones-backend-c-design.md": {
+    "mtime": 1789342752.0,
+    "seen": 1795911452.7666018,
+    "ast_hash": "27a4747aeddf87d4f0b3244dcc1689a5",
+    "semantic_hash": ""
+  },
+  "docs/teoria_modelado.md": {
+    "mtime": 1788408967.0,
+    "seen": 1795911452.7666035,
+    "ast_hash": "5d82d1305f7f2bdb18de04080bb5ab83",
+    "semantic_hash": ""
+  },
+  "ejemplos/03_protecciones/13NC.md": {
+    "mtime": 1789338540.0,
+    "seen": 1795911452.766605,
+    "ast_hash": "1a9d417750624b5c2d44ea71b3ee80b0",
+    "semantic_hash": ""
+  },
+  "ejemplos/03_protecciones/Estudio_Proteccion_Motor_WEG_W22_trifasico.md": {
+    "mtime": 1788422572.0,
+    "seen": 1795911452.7666066,
+    "ast_hash": "c61a8b9cab5a8cd72d013ea3fda15073",
+    "semantic_hash": ""
+  },
+  "ejemplos/03_protecciones/Estudio_Protecciones_Complementarias.md": {
+    "mtime": 1789295106.0,
+    "seen": 1795911452.7666078,
+    "ast_hash": "a353f41d39f6839d80398126fbe2cd90",
+    "semantic_hash": ""
+  },
+  "errores.txt": {
+    "mtime": 1795494742.966305,
+    "seen": 1795911452.7666097,
+    "ast_hash": "8acb7bad7202ae55b6071cf4701e7cd2",
+    "semantic_hash": ""
+  },
+  "gui/README.md": {
+    "mtime": 1795259095.3780766,
+    "seen": 1795911452.766611,
+    "ast_hash": "1bd7458f2f206e3fe1307707cc292d29",
+    "semantic_hash": ""
+  },
+  "docs/ARTICULO_MIJA__Copy_ (1).pdf": {
+    "mtime": 1795296416.4242187,
+    "seen": 1795911452.7666125,
+    "ast_hash": "62df407741b61dcc1a7c5878689ca913",
+    "semantic_hash": ""
+  },
+  "docs/Tesis_Christian__JCS_.pdf": {
+    "mtime": 1795294138.846871,
+    "seen": 1795911452.7666142,
+    "ast_hash": "d3219090b306ebdb7567b06f1c2d6263",
+    "semantic_hash": ""
+  },
+  "docs/img/demo_buck_mna.png": {
+    "mtime": 1788074359.0,
+    "seen": 1795911452.7666159,
+    "ast_hash": "e5f6e5c0601e933ee8d0f77adc4dc573",
+    "semantic_hash": ""
+  },
+  "docs/img/demo_completa_plot.png": {
+    "mtime": 1788071106.0,
+    "seen": 1795911452.7666173,
+    "ast_hash": "9e0e1cb77bced12f7e5e5bc89b2a072e",
+    "semantic_hash": ""
+  },
+  "docs/img/demo_cosim_plot.png": {
+    "mtime": 1788072017.0,
+    "seen": 1795911452.7666187,
+    "ast_hash": "b6f498599054f3613c91bc3ba8116b88",
+    "semantic_hash": ""
+  },
+  "opencode.json": {
+    "mtime": 1795911589.6159816,
+    "seen": 1795911832.5763738,
+    "ast_hash": "f45fc281e6d046dc3a23b7ac95f0f2ca",
+    "semantic_hash": ""
+  },
+  "firmware_hil/main.c": {
+    "mtime": 1795940354.0342343,
+    "seen": 1795940372.446748,
+    "ast_hash": "324139769e83c2d514cdc84736d68dcd",
+    "semantic_hash": ""
+  },
+  "gui/src/hil_vm.rs": {
+    "mtime": 1795949020.4697323,
+    "seen": 1795949036.0946562,
+    "ast_hash": "b788f36cf043a9da698603e08b09dbd4",
+    "semantic_hash": ""
+  }
+}

@@ -86,6 +86,12 @@ enum {
   OP_VCCS = 77,
   OP_RELE_50 = 78,
   OP_RELE_51 = 79,
+  OP_RELE_46 = 80,
+  OP_RELE_27 = 81,
+  OP_RELE_59 = 82,
+  OP_RELE_81 = 83,
+  OP_RELE_24 = 84,
+  OP_RELE_49 = 85,
   OP_DISYUNTOR_52 = 88,
   OP_RELE_86 = 89,
 };

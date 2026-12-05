@@ -104,7 +104,9 @@ class MaquinaInduccion(Maquina):
     n_state = 6
     n_out = 13
     etiqueta = "MaquinaMI"
-    def __init__(self, nombre, rs, rr, Lm, Lls, Llr, P, J, Bm=0.0, w_frame=0.0, mecanica_interna=True):
+    NOMBRES = ["ia", "ib", "ic", "iqs", "ids", "wm", "th_rm", "th_e",
+               "Te", "P_cu", "i'ar", "i'br", "i'cr"]
+    def __init__(self, nombre, rs, rr, Lm, Lls, Llr, P, J, Bm=0.0, w_frame=0.0, mecanica_interna=True, estados_iniciales=None):
         super().__init__(nombre)
         self.mecanica_interna = bool(mecanica_interna)
         Ls = Lls + Lm
@@ -113,7 +115,10 @@ class MaquinaInduccion(Maquina):
         Li00, Li01, Li11 = Lr / det, -Lm / det, Ls / det
         self.param = [float(rs), float(rr), float(Li00), float(Li01), float(Li11),
                       float(w_frame), float(P), float(J), float(Bm), 0.0 if mecanica_interna else 1.0]
-        self.estados_iniciales = [0.0] * 6
+        if estados_iniciales is not None:
+            self.estados_iniciales = [float(x) for x in estados_iniciales]
+        else:
+            self.estados_iniciales = [0.0] * 6
         self.etiqueta = f"MI(P={P})"
         if mecanica_interna:
             self.n_in = 4
@@ -214,13 +219,16 @@ class MaquinaDCImanesPermanentes(Maquina):
     n_state = 3
     etiqueta = "MaquinaDCPM"
     NOMBRES = ["ia", "wm", "th_rm", "Te", "Ea", "V_t", "P_cu"]
-    def __init__(self, nombre, r_a, L_a, Kt, J, Bm=0.0, mecanica_interna=True):
+    def __init__(self, nombre, r_a, L_a, Kt, J, Bm=0.0, mecanica_interna=True, estados_iniciales=None):
         super().__init__(nombre)
         self.n_out = 7
         self.mecanica_interna = bool(mecanica_interna)
         self.param = [float(r_a), float(L_a), float(Kt),
                       float(J), float(Bm), 0.0 if mecanica_interna else 1.0]
-        self.estados_iniciales = [0.0] * 3
+        if estados_iniciales is not None:
+            self.estados_iniciales = [float(x) for x in estados_iniciales]
+        else:
+            self.estados_iniciales = [0.0] * 3
         self.entrada = Puerto(self, "ent", 0, 1)
         if mecanica_interna:
             self.n_in = 2

@@ -1,3 +1,6 @@
+# DEPRECADO: Este script usa cálculos manuales de TCC sin la factory crear_proteccion.
+Use 13NCORDINACION.py o M_50_51_Motor_WEG_W22.py como referencia.
+
 import math
 import numpy as np
 import matplotlib.pyplot as plt

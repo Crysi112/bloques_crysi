@@ -6,7 +6,7 @@ import subprocess
 from . import opcodes
 CORE_DIR = pathlib.Path(__file__).parent / "core"
 SRC_C = CORE_DIR / "block_core.c"
-DLL = CORE_DIR / ("bloques_core.dll")
+DLL = CORE_DIR / ("bloques_core.dll" if os.name == "nt" else "bloques_core.so")
 GCC_PATHS = [
     os.environ.get("BLOQUES_CORE_GCC", ""),
     r"C:\msys64\ucrt64\bin\gcc.exe",
@@ -100,8 +100,9 @@ def libreria():
         LIB.m_sim_restaurar.argtypes = [ctypes.POINTER(ModeloC),
                                         ctypes.POINTER(ctypes.c_double)]
         LIB.m_sim_restaurar.restype = None
-        LIB.m_hw_serial_cerrar.argtypes = [ctypes.POINTER(BloqueC)]
-        LIB.m_hw_serial_cerrar.restype = None
+        if hasattr(LIB, "m_hw_serial_cerrar"):
+            LIB.m_hw_serial_cerrar.argtypes = [ctypes.POINTER(BloqueC)]
+            LIB.m_hw_serial_cerrar.restype = None
         LIB.m_hil_ws_size.argtypes = []
         LIB.m_hil_ws_size.restype = ctypes.c_int
     return LIB

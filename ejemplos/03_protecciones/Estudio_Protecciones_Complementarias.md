@@ -21,7 +21,7 @@ Aplicada en el relé de entrada de 115 kV para proteger la línea contra fallas 
 
 * **Zona 2 (Respaldo Trafo y barra local - 120% de la línea):**
   $$Z_{2} = 1.20 \times \left(\frac{10\ \Omega}{12.5}\right) = \mathbf{0.96\ \Omega\ secundarios}$$
-  $$t_{Z2} = \mathbf{0.3\ s\ a\ 0.5\ s}$$
+  $$t_{Z2} = \mathbf{0.12\ s} \ (\approx 7\ \text{ciclos; verifica grado con 87T instantáneo aguas abajo})$$
 
 > **Notas del Alumno sobre IEEE C37.113 (Distancia):**
 > *[Investigar por qué la Zona 1 nunca se ajusta al 100% de la línea y el efecto del "Infeed" en la medición de impedancia...]*

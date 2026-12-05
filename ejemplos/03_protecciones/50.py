@@ -1,3 +1,5 @@
+# DEPRECADO: Este script usa cálculos manuales de TCC sin la factory crear_proteccion.
+# Usar 13NCORDINACION.py como referencia actualizada.
 import math
 import numpy as np
 import matplotlib.pyplot as plt

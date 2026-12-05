@@ -4,7 +4,7 @@ from bloques_crysi import (
     Modelo, MotorHardwareCH32, FuenteSeno, LimitadorRapidez, Scope,
 )
 
-COM_PORT = 3
+COM_PORT = 7
 
 m = Modelo(dt=0.002)
 

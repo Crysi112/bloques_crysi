@@ -1,0 +1,1 @@
+/home/crysi/OneDrive/bloques_crysi/core_rust/target/release/libbloques_crysi_core.so: /home/crysi/OneDrive/bloques_crysi/core_rust/src/blocks.rs /home/crysi/OneDrive/bloques_crysi/core_rust/src/lib.rs /home/crysi/OneDrive/bloques_crysi/core_rust/src/mna.rs /home/crysi/OneDrive/bloques_crysi/core_rust/src/model.rs /home/crysi/OneDrive/bloques_crysi/core_rust/src/solver.rs

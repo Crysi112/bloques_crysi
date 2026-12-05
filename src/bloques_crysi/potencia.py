@@ -2,18 +2,119 @@ import numpy as np
 from . import opcodes as ops
 from .bloques import Bloque
 from .puertos import Puerto
+from .mna import SubredMNA, Nodo, MNAInductor, MNACapacitor, MNAResistor, VSource, Switch, Diodo
+
 class ConvertidorDC_DC(Bloque):
     n_in = 2
     n_out = 2
     n_state = 2
     NOMBRES = ["vout", "iL"]
-    def __init__(self, nombre, L, C, R):
+    def __init__(self, nombre, L, C, R, estados_iniciales=None):
         super().__init__(nombre)
         self.param = [float(L), float(C), float(R)]
         self.etiqueta = f"{self.etiqueta}(L={L}, C={C}, R={R})"
+        if estados_iniciales is not None:
+            self.estados_iniciales = [float(x) for x in estados_iniciales]
+        else:
+            self.estados_iniciales = [0.0, 0.0]
         self.entrada = Puerto(self, "ent", 0, 1)
         self.d = Puerto(self, "ent", 1, 1)
         self.salida = Puerto(self, "sal", 0, 2)
+
+class BoostConBateriaMNA(Bloque):
+    """
+    Boost converter + batería en una sola subred MNA.
+    Fuerza KCL en el nodo de salida: i_C = (1-d)*i_L - i_bat
+    Entradas: [Vin, duty, V_ocv]  (V_ocv = voltaje de circuito abierto de la batería según SOC)
+    Salidas: [Vout, I_L, I_bat]
+    Batería: n_vout -- R_bat -- n_vbat_int -- V_ocv (fuente) -- GND
+    """
+    op = ops.OP_MNA
+    etiqueta = "BoostBateriaMNA"
+
+    def __init__(self, nombre, L=1.5e-3, C=470e-6, 
+                 Vbat_nom=36.0, R_bat=0.018, Q_bat=20.0, SOC_init=50.0,
+                 R_load=1e6, fsw=20000.0, dt=1e-4,
+                 estados_iniciales=None):
+        super().__init__(nombre)
+        
+        # Nodos: 0=GND, 1=Vin (entrada PMDC), 2=Nodo switch, 3=Vout/Bat+, 4=nodo interno batería
+        n_gnd = Nodo("0")
+        n_vin = Nodo("vin")
+        n_sw = Nodo("sw")
+        n_vout = Nodo("vout")
+        n_vbat_int = Nodo("vbat_int")
+        
+        # Componentes MNA
+        componentes = []
+        
+        # Fuente de voltaje de entrada Vin (idx_u=0)
+        componentes.append(VSource("Vin_src", n_vin, n_gnd, idx_u=0))
+        
+        # Inductor Boost entre Vin y nodo switch
+        componentes.append(MNAInductor("L_boost", n_vin, n_sw, L))
+        
+        # Switch MOSFET (controlado por duty) entre nodo switch y GND
+        # idx_u = 1 (duty cycle)
+        componentes.append(Switch("sw_mosfet", n_sw, n_gnd, idx_ctrl=1, Ron=1e-3, Roff=1e6))
+        
+        # Diodo entre nodo switch y Vout
+        componentes.append(Diodo("d_boost", n_sw, n_vout, Ron=1e-3, Roff=1e6, Vf=0.7))
+        
+        # Capacitor de salida entre Vout y GND
+        componentes.append(MNACapacitor("C_out", n_vout, n_gnd, C))
+        
+        # Batería: V_ocv (entrada idx_u=2) con R_bat en serie
+        # n_vout -- R_bat -- n_vbat_int -- V_ocv -- GND
+        componentes.append(MNAResistor("R_bat", n_vout, n_vbat_int, R_bat))
+        # Fuente de voltaje V_ocv variable (idx_u=2) - representa OCV(SOC)
+        componentes.append(VSource("V_ocv", n_vbat_int, n_gnd, idx_u=2))
+        
+        # Carga opcional en paralelo
+        if R_load < 1e5:
+            componentes.append(MNAResistor("R_load", n_vout, n_gnd, R_load))
+        
+        # Mediciones: Vout, I_L (corriente del inductor), I_bat (corriente de V_ocv)
+        ind_boost = [c for c in componentes if isinstance(c, MNAInductor) and c.nombre == "L_boost"][0]
+        v_ocv = [c for c in componentes if isinstance(c, VSource) and c.nombre == "V_ocv"][0]
+        
+        mediciones_v = [(n_vout, n_gnd)]  # Vout
+        mediciones_i = [ind_boost, v_ocv]  # I_L, I_bat
+        
+        # Crear subred MNA
+        mna = SubredMNA(
+            nombre=f"{nombre}_mna",
+            nodos=[n_gnd, n_vin, n_sw, n_vout, n_vbat_int],
+            componentes=componentes,
+            dt=dt,
+            mediciones_v=mediciones_v,
+            mediciones_i=mediciones_i,
+            metodo=0  # Backward Euler
+        )
+        
+        # Copiar parámetros del MNA
+        self.op = mna.op
+        self.n_in = mna.n_in  # 3: Vin, duty, V_ocv
+        self.n_out = mna.n_out  # 3: Vout, I_L, I_bat
+        self.n_state = mna.n_state
+        self.param = mna.param
+        self.entrada = Puerto(self, "ent", 0, self.n_in)
+        self.salida = Puerto(self, "sal", 0, self.n_out)
+        self.etiqueta = f"BoostBateriaMNA(L={L}, C={C}, Vbat={Vbat_nom}, Rbat={R_bat})"
+        
+        if estados_iniciales is not None:
+            self.estados_iniciales = [float(x) for x in estados_iniciales]
+        else:
+            self.estados_iniciales = [0.0] * self.n_state
+        
+        # Guardar parámetros de batería para cálculo de SOC
+        self.Vbat_nom = float(Vbat_nom)
+        self.R_bat = float(R_bat)
+        self.Q_bat = float(Q_bat) * 3600.0  # Ah a Coulombs
+        self.SOC_init = float(SOC_init)
+        
+        self.NOMBRES = ["Vout", "I_L", "I_bat"]
+
 class ConvertidorBuck(ConvertidorDC_DC):
     op = ops.OP_POT_BUCK
     etiqueta = "ConvertidorBuck"

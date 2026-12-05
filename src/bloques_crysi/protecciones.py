@@ -1,4 +1,14 @@
-"""Módulo de Protecciones Eléctricas según Estándar ANSI/IEEE C37.2."""
+"""Módulo de Protecciones Eléctricas según Estándar ANSI/IEEE C37.2.
+
+ADVERTENCIAS / FRAGILIDADES CONOCIDAS:
+1. Reset 51: tasa fija `dt/(TDS*5)` — C37.112 define ecuación de reset dependiente de curva; esto es aproximación.
+2. Rele50: reset instantáneo al caer pickup; con seno crudo retardo 10 ms inalcanzable a 60 Hz — requiere estimador RMS aguas arriba.
+3. Disyuntor52: sin lógica de cierre; salida 0 hasta el primer paso.
+4. Curva daño C57.109: se grafica desde 2 pu; tope de validez 40 pu (categoría I/II) — no extrapolar más allá.
+4. Rele51.reset: `dt/(TDS*5)` es aproximación; C37.112 define ecuación dependiente de curva.
+5. Rele50.reset: instantáneo al caer pickup; con seno retardo 10 ms inalcanzable a 60 Hz — requiere estimador RMS previo.
+6. Disyuntor52: sin lógica de cierre; salida 0 hasta el primer paso.
+"""
 
 from __future__ import annotations
 import math
@@ -110,6 +120,8 @@ class Rele51(ReleProteccion):
 
 
 class Rele67(ReleProteccion):
+    """CALCULADORA OFFLINE: fasores V/I complejos; 
+    no se codegenera; uso exclusivo para ajuste 67."""
     op = ops.OP_RELE_67
     def __init__(self, nombre: str, I_pickup: float, rca_deg: float = 45.0,
                  arco_disparo_deg: float = 85.0, t_retardo: float = 0.05):
@@ -126,7 +138,8 @@ class Rele67(ReleProteccion):
             return False
         ang_v = cmath.phase(v_complex)
         ang_i = cmath.phase(i_complex)
-        delta = (ang_i - ang_v) - self.rca_rad
+        # Convención IEEE C37.112: forward si ángulo(V) - ángulo(I) ≈ RCA ± 90°
+        delta = (ang_v - ang_i) - self.rca_rad
         delta = (delta + math.pi) % (2 * math.pi) - math.pi
         return abs(delta) <= self.arco_rad
 
@@ -313,26 +326,52 @@ class Rele24(ReleProteccion):
         self.param = [self.ratio_pickup, self.t_retardo]
         self.estados_iniciales = [0.0, 0.0]
 
+    def paso(self, v_medida: float, f_medida: float, dt: float) -> Tuple[float, float, float]:
+        v_mag = abs(v_medida)
+        f_mag = abs(f_medida)
+        ratio = (v_mag / f_mag) if f_mag > 1e-6 else 0.0
+        pickup = 1.0 if ratio >= self.ratio_pickup else 0.0
+        t_acum = self.estados_iniciales[0]
+        trip = self.estados_iniciales[1]
 
+        if pickup:
+            t_acum += dt
+            if t_acum >= self.t_retardo:
+                trip = 1.0
+        else:
+            t_acum = 0.0
+            trip = 0.0
+
+        self.estados_iniciales[0] = t_acum
+        self.estados_iniciales[1] = trip
+        return trip, pickup, t_acum
+
+    
 class Rele87(ReleProteccion):
+    """CALCULADORA OFFLINE: usa fasores complejos (no bus float); 
+    no se codegenera; uso exclusivo para ajuste/verificación 87T."""
     op = ops.OP_RELE_87
     def __init__(self, nombre: str, I_min: float = 0.2, slope1: float = 0.25,
-                 slope2: float = 0.60, I_break: float = 2.0, sufijo: str = "T",
-                 bloqueo_armonicos: bool = True):
+slope2: float = 0.60, I_break: float = 2.0, sufijo: str = "T",
+                  bloqueo_armonicos: bool = True, bloqueo_5to_armonico: float = 0.35):
         super().__init__(nombre, f"87{sufijo}", n_in=2, n_out=4, n_state=2)
         self.I_min = float(I_min)
         self.s1 = float(slope1)
         self.s2 = float(slope2)
         self.I_bp = float(I_break)
         self.bloqueo_armonicos = bloqueo_armonicos
-        self.param = [self.I_min, self.s1, self.s2, self.I_bp, 1.0 if bloqueo_armonicos else 0.0]
+        self.bloqueo_5to_armonico = bloqueo_5to_armonico
+        self.param = [self.I_min, self.s1, self.s2, self.I_bp, 1.0 if bloqueo_armonicos else 0.0, self.bloqueo_5to_armonico]
         self.salida = Puerto(self, "sal", 0, 4, canales=["Trip", "I_diff", "I_rest", "HarmonicBlock"])
 
-    def evaluar_disparo(self, i1: complex, i2: complex, pct_2do_armonico: float = 0.0) -> Tuple[bool, float, float]:
+    def evaluar_disparo(self, i1: complex, i2: complex, pct_2do_armonico: float = 0.0, pct_5to_armonico: float = 0.0) -> Tuple[bool, float, float]:
         i_diff = abs(i1 + i2)
         i_rest = (abs(i1) + abs(i2)) / 2.0
 
         if self.bloqueo_armonicos and pct_2do_armonico > 0.15:
+            return False, i_diff, i_rest
+
+        if self.bloqueo_armonicos and pct_5to_armonico > self.bloqueo_5to_armonico:
             return False, i_diff, i_rest
 
         if i_rest <= self.I_bp:
@@ -344,6 +383,8 @@ class Rele87(ReleProteccion):
 
 
 class Rele21(ReleProteccion):
+    """CALCULADORA OFFLINE: impedancia compleja; 
+    no se codegenera; uso exclusivo para ajuste 21."""
     op = ops.OP_RELE_21
     def __init__(self, nombre: str, z_alcance_ohm: complex, angulo_mho_deg: float = 75.0,
                  t_retardo: float = 0.0, zona: int = 1):
@@ -511,7 +552,9 @@ def crear_proteccion(codigo_ansi: str, nombre: str, **kwargs) -> Bloque:
                       slope1=kwargs.get("slope1", 0.25),
                       slope2=kwargs.get("slope2", 0.60),
                       I_break=kwargs.get("I_break", 2.0),
-                      sufijo=sufijo)
+                      sufijo=sufijo,
+                      bloqueo_5to_armonico=kwargs.get("bloqueo_5to_armonico", 0.35))
+        # CALCULADORA OFFLINE: 87T usa fasores complejos, no se codegenera
 
     elif cod.startswith("21"):
         zona = 1
@@ -519,8 +562,14 @@ def crear_proteccion(codigo_ansi: str, nombre: str, **kwargs) -> Bloque:
             zona = int(cod.split("_Z")[-1])
         return Rele21(nombre, z_alcance_ohm=kwargs.get("z_alcance_ohm", 5.0 + 10.0j),
                       t_retardo=kwargs.get("t_retardo", 0.0), zona=zona)
+        # CALCULADORA OFFLINE: 21 usa impedancia compleja, no se codegenera
 
-    elif cod == "52":
+    elif cod.startswith("67"):
+        return Rele67(nombre, I_pickup=kwargs.get("I_pickup", kwargs.get("I_pickup", 10.0)),
+                      rca_deg=kwargs.get("rca_deg", 45.0),
+                      arco_disparo_deg=kwargs.get("arco_disparo_deg", 85.0),
+                      t_retardo=kwargs.get("t_retardo", 0.05))
+        # CALCULADORA OFFLINE: 67 usa fasores complejos V/I, no se codegenera
         return Disyuntor52(nombre, t_apertura_mecanica=kwargs.get("t_apertura_mecanica", 0.05),
                            cerrado_inicial=kwargs.get("cerrado_inicial", True))
 

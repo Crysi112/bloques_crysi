@@ -1169,6 +1169,133 @@ static void update_disyuntor52(BloqueC *bl, ModeloC *m){
   if (bl->n_out>=2) m->sig[bl->out_idx[1]]= est;
   if (bl->n_out>=3) m->sig[bl->out_idx[2]]= 1.0-est;
 }
+
+/* =============== Protecciones 46, 27, 59, 81, 24, 49 =============== */
+static void update_rele46(BloqueC *bl, ModeloC *m){
+  double h = m->dt;
+  double I2pu = bl->param[0];
+  double u = (bl->n_in>=1 && bl->in_idx[0]>=0)? m->sig[bl->in_idx[0]]:0.0;
+  double i2 = fabs(u);
+  double pickup = (i2 >= I2pu)? 1.0:0.0;
+  double acum = bl->state[0];
+  if (pickup > 0.5){
+    acum += h;
+  } else {
+    acum -= h/5.0;
+    if (acum < 0.0) acum = 0.0;
+  }
+  double trip = (acum >= 1.0)? 1.0:0.0;
+  bl->state[0]= acum;
+  m->sig[bl->out_idx[0]]= trip;
+  if (bl->n_out>=2) m->sig[bl->out_idx[1]]= pickup;
+  if (bl->n_out>=3) m->sig[bl->out_idx[2]]= acum;
+}
+
+static void update_rele27(BloqueC *bl, ModeloC *m){
+  double h = m->dt;
+  double Vpu = bl->param[0], tdel = bl->param[1];
+  double u = (bl->n_in>=1 && bl->in_idx[0]>=0)? m->sig[bl->in_idx[0]]:0.0;
+  double v = fabs(u);
+  double pickup = (v <= Vpu)? 1.0:0.0;
+  double tac = bl->state[0];
+  double trip = 0.0;
+  if (pickup > 0.5){
+    tac += h;
+    if (tac >= tdel) trip = 1.0;
+  } else {
+    tac = 0.0;
+    trip = 0.0;
+  }
+  bl->state[0]= tac;
+  m->sig[bl->out_idx[0]]= trip;
+  if (bl->n_out>=2) m->sig[bl->out_idx[1]]= pickup;
+  if (bl->n_out>=3) m->sig[bl->out_idx[2]]= tac;
+}
+
+static void update_rele59(BloqueC *bl, ModeloC *m){
+  double h = m->dt;
+  double Vpu = bl->param[0], tdel = bl->param[1];
+  double u = (bl->n_in>=1 && bl->in_idx[0]>=0)? m->sig[bl->in_idx[0]]:0.0;
+  double v = fabs(u);
+  double pickup = (v >= Vpu)? 1.0:0.0;
+  double tac = bl->state[0];
+  double trip = 0.0;
+  if (pickup > 0.5){
+    tac += h;
+    if (tac >= tdel) trip = 1.0;
+  } else {
+    tac = 0.0;
+    trip = 0.0;
+  }
+  bl->state[0]= tac;
+  m->sig[bl->out_idx[0]]= trip;
+  if (bl->n_out>=2) m->sig[bl->out_idx[1]]= pickup;
+  if (bl->n_out>=3) m->sig[bl->out_idx[2]]= tac;
+}
+
+static void update_rele81(BloqueC *bl, ModeloC *m){
+  double h = m->dt;
+  double fpu = bl->param[0];
+  int modo = (bl->param[1] > 0.5)? 1:0; // 1=O, 0=U
+  double tdel = bl->param[2];
+  double u = (bl->n_in>=1 && bl->in_idx[0]>=0)? m->sig[bl->in_idx[0]]:0.0;
+  double f = fabs(u);
+  double pickup = (modo==1)? (f >= fpu): (f <= fpu);
+  double tac = bl->state[0];
+  double trip = 0.0;
+  if (pickup > 0.5){
+    tac += h;
+    if (tac >= tdel) trip = 1.0;
+  } else {
+    tac = 0.0;
+    trip = 0.0;
+  }
+  bl->state[0]= tac;
+  m->sig[bl->out_idx[0]]= trip;
+  if (bl->n_out>=2) m->sig[bl->out_idx[1]]= pickup;
+  if (bl->n_out>=3) m->sig[bl->out_idx[2]]= tac;
+}
+
+static void update_rele24(BloqueC *bl, ModeloC *m){
+  double h = m->dt;
+  double ratiopu = bl->param[0], tdel = bl->param[1];
+  double v = (bl->n_in>=1 && bl->in_idx[0]>=0)? m->sig[bl->in_idx[0]]:0.0;
+  double f = (bl->n_in>=2 && bl->in_idx[1]>=0)? m->sig[bl->in_idx[1]]:0.0;
+  double ratio = (fabs(f) > 1e-6)? fabs(v)/fabs(f): 0.0;
+  double pickup = (ratio >= ratiopu)? 1.0:0.0;
+  double tac = bl->state[0];
+  double trip = 0.0;
+  if (pickup > 0.5){
+    tac += h;
+    if (tac >= tdel) trip = 1.0;
+  } else {
+    tac = 0.0;
+    trip = 0.0;
+  }
+  bl->state[0]= tac;
+  m->sig[bl->out_idx[0]]= trip;
+  if (bl->n_out>=2) m->sig[bl->out_idx[1]]= pickup;
+  if (bl->n_out>=3) m->sig[bl->out_idx[2]]= tac;
+}
+
+static void update_rele49(BloqueC *bl, ModeloC *m){
+  double h = m->dt;
+  double Inom = bl->param[0];
+  double tau = bl->param[1];
+  double theta_alarm = bl->param[2];
+  double theta_trip = bl->param[3];
+  double u = (bl->n_in>=1 && bl->in_idx[0]>=0)? m->sig[bl->in_idx[0]]:0.0;
+  double i = fabs(u);
+  double theta = bl->state[0];
+  double dt_dtheta = h * ((i/Inom)*(i/Inom) - theta);
+  theta += dt_dtheta;
+  double alarm = (theta >= theta_alarm)? 1.0:0.0;
+  double trip = (theta >= theta_trip)? 1.0:0.0;
+  bl->state[0]= theta;
+  m->sig[bl->out_idx[0]]= trip;
+  if (bl->n_out>=2) m->sig[bl->out_idx[1]]= alarm;
+  if (bl->n_out>=3) m->sig[bl->out_idx[2]]= theta;
+}
 static void update_diodo(BloqueC *bl, ModeloC *m){
   double va = (bl->n_in>=1 && bl->in_idx[0]>=0)? m->sig[bl->in_idx[0]]:0.0;
   double vc = (bl->n_in>=2 && bl->in_idx[1]>=0)? m->sig[bl->in_idx[1]]:0.0;
@@ -1327,16 +1454,102 @@ static void pwm_svpwm_eval(BloqueC *bl, ModeloC *m, double *maxdelta){
     double dlt=fabs(vals[k]-o); if(dlt>*maxdelta)*maxdelta=dlt;
   }
 }
+#ifdef _WIN32
+/* Espera hasta que el reloj de pared alcance el tiempo de simulación sim_t.
+ * El firmware HIL transmite cada 2 ms, así que la simulación debe avanzar
+ * a la misma velocidad que el motor físico. */
+static void hil_esperar_tiempo_real(SerialHIL *s, double sim_t){
+  LONGLONG objetivo;
+  if(s->qpc_freq.QuadPart <= 0) return;
+  objetivo = s->qpc_start.QuadPart +
+             (LONGLONG)((sim_t - s->t_start) * (double)s->qpc_freq.QuadPart);
+  for(;;){
+    LARGE_INTEGER ahora;
+    double restante;
+    QueryPerformanceCounter(&ahora);
+    restante = (double)(objetivo - ahora.QuadPart) /
+               (double)s->qpc_freq.QuadPart;
+    if(restante <= 0.0) break;
+    if(restante > 0.0015) Sleep(1);
+    /* menos de 1.5 ms: espera activa para no pasarse del instante */
+  }
+}
+
+static void hil_actualizar_salidas(BloqueC *bl, ModeloC *m, double *maxdelta,
+                                   double angulo, double rpm, double volt,
+                                   double ina_ok){
+  double vals[4];
+  vals[0] = angulo;
+  vals[1] = rpm;
+  vals[2] = volt;     /* tensión de bus en V (0 si no hay lectura) */
+  vals[3] = ina_ok;   /* 1 = el INA226 responde */
+  for(int k=0;k<bl->n_out;k++){
+    double y = vals[k < 4 ? k : 0];
+    double o = m->sig[bl->out_idx[k]];
+    m->sig[bl->out_idx[k]] = y;
+    double d = fabs(y - o); if(d > *maxdelta) *maxdelta = d;
+  }
+}
+#endif
+
 static void hw_serial_eval(BloqueC *bl, ModeloC *m, double *maxdelta){
 #ifdef _WIN32
-  double w=m->w_opt;
-  for(int k=0;k<bl->n_out;k++){
-    double y=0.0;
-    double o=m->sig[bl->out_idx[k]];
-    double nv=o + w*(y - o);
-    m->sig[bl->out_idx[k]]=nv;
-    double d=fabs(nv - o); if(d>*maxdelta)*maxdelta=d;
+  SerialHIL *s;
+  double duty_in, t;
+  int16_t duty;
+  if(bl->n_ws < HIL_WS_DOUBLES) return;
+  s = (SerialHIL*)(bl->ws + 2);
+
+  /* ---- Primer uso: abrir el puerto serie ---- */
+  if(bl->ws[0] == 0.0){
+    int puerto = (int)(bl->param[0] + 0.5);
+    int baud   = (int)(bl->param[1] + 0.5);
+    if(serial_open(s, puerto, baud) == 0){
+      timeBeginPeriod(1);
+      QueryPerformanceFrequency(&s->qpc_freq);
+      QueryPerformanceCounter(&s->qpc_start);
+      s->t_start = m->t;
+      bl->ws[0] = 1.0;   /* abierto */
+      bl->ws[1] = m->t;  /* último instante enviado */
+      if(serial_recv_data(s) == 0){
+        hil_actualizar_salidas(bl, m, maxdelta,
+                               (double)s->raw_angle, (double)s->rpm,
+                               s->volt_valid ? (double)s->volt_mv / 1000.0 : 0.0,
+                               (double)s->ina_ok);
+      }
+    }else{
+      fprintf(stderr,
+              "[HIL] No se pudo abrir COM%d a %d baudios. "
+              "Revisa el puerto y que no esté ocupado.\n", puerto, baud);
+      bl->ws[0] = 2.0;   /* fallo: no reintentar en cada paso */
+    }
+    return;
   }
+  if(bl->ws[0] != 1.0) return;   /* puerto no disponible */
+
+  /* El firmware envía una trama cada 2 ms. No enviar más rápido que eso. */
+  t = m->t;
+  if(t - bl->ws[1] < 0.002 - 1e-9) return;
+  bl->ws[1] = t;
+
+  /* duty de entrada: 0..1 (o -1..1 para giro inverso) -> cuentas del PC */
+  duty_in = m->sig[bl->in_idx[0]];
+  if(duty_in >  1.0) duty_in =  1.0;
+  if(duty_in < -1.0) duty_in = -1.0;
+  duty = (int16_t)lround(duty_in * HIL_PWM_FULL_SCALE);
+
+  serial_send_duty(s, duty);
+
+  /* El ángulo se entrega en cuentas RAW del AS5600 (0..4095), igual que
+     el ejemplo 07_hil_motor.py ("Ángulo (raw)"). */
+  if(serial_recv_data(s) == 0){
+    hil_actualizar_salidas(bl, m, maxdelta,
+                           (double)s->raw_angle, (double)s->rpm,
+                           s->volt_valid ? (double)s->volt_mv / 1000.0 : 0.0,
+                           (double)s->ina_ok);
+  }
+
+  hil_esperar_tiempo_real(s, t);
 #else
   (void)bl;(void)m;(void)maxdelta;
   for(int k=0;k<bl->n_out;k++) m->sig[bl->out_idx[k]]=0.0;
@@ -1964,11 +2177,12 @@ static void actualizar_fuentes(ModeloC *m){
         m->sig[bl->out_idx[0]]= off + Am*sin(2.0*M_PI*f*m->t + ph); break;
       }
       case OP_SRC_TRIF: {
-        double Am=bl->param[0], f=bl->param[1], ph=bl->param[2];
+        double Am=bl->param[0], f=bl->param[1], ph=bl->param[2], t_ramp=bl->param[3];
         double w=2.0*M_PI*f*m->t;
-        m->sig[bl->out_idx[0]]= Am*sin(w + ph);
-        m->sig[bl->out_idx[1]]= Am*sin(w + ph - 2.0*M_PI/3.0);
-        m->sig[bl->out_idx[2]]= Am*sin(w + ph + 2.0*M_PI/3.0);
+        double ramp = (t_ramp > 0.0 && m->t < t_ramp) ? (m->t / t_ramp) : 1.0;
+        m->sig[bl->out_idx[0]]= ramp * Am*sin(w + ph);
+        m->sig[bl->out_idx[1]]= ramp * Am*sin(w + ph - 2.0*M_PI/3.0);
+        m->sig[bl->out_idx[2]]= ramp * Am*sin(w + ph + 2.0*M_PI/3.0);
         break;
       }
       case OP_PULSO_RECT: {
@@ -2190,6 +2404,24 @@ static void setup_block(BloqueC *bl, ModeloC *m){
       break;
     case OP_DISYUNTOR_52:
       bl->update = update_disyuntor52;
+      break;
+    case OP_RELE_46:
+      bl->update = update_rele46;
+      break;
+    case OP_RELE_27:
+      bl->update = update_rele27;
+      break;
+    case OP_RELE_59:
+      bl->update = update_rele59;
+      break;
+    case OP_RELE_81:
+      bl->update = update_rele81;
+      break;
+    case OP_RELE_24:
+      bl->update = update_rele24;
+      break;
+    case OP_RELE_49:
+      bl->update = update_rele49;
       break;
     case OP_DIODO:
       bl->update = update_diodo;

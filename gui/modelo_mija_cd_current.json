@@ -1,0 +1,133 @@
+{
+  "version": 1,
+  "dt": 0.0001,
+  "metodo": "rk4",
+  "t_final": 5.0,
+  "bloques": [
+    {
+      "id": 1,
+      "tipo": "FuenteTrifasica",
+      "nombre": "red_ac_208v",
+      "pos": [100.0, 110.0],
+      "params": { "amplitud": 169.83, "frecuencia": 60.0, "fase": 0.0, "t_ramp": 2.0 }
+    },
+    {
+      "id": 2,
+      "tipo": "MedidorPotencia",
+      "nombre": "medidor_potencia",
+      "pos": [260.0, 100.0],
+      "params": { "fases": 3, "con_Q": true }
+    },
+    {
+      "id": 3,
+      "tipo": "MaquinaInduccion",
+      "nombre": "mija_175w",
+      "pos": [440.0, 138.0],
+      "params": { "rs": 12.45, "rr": 9.58, "Lm": 0.415, "Lls": 0.04, "Llr": 0.04, "P": 4, "J": 0.0022, "Bm": 0.0005, "mecanica_interna": false, "estados_iniciales": [0.0, 0.0, 0.0, 0.0, 188.5, 0.0] }
+    },
+    {
+      "id": 4,
+      "tipo": "EjeMecanico",
+      "nombre": "eje_acople",
+      "pos": [600.0, 158.0],
+      "params": { "n_maquinas": 2, "J_eq": 0.0044, "Bm_eq": 0.0014, "wm_init": 188.5, "th_init": 0.0 }
+    },
+    {
+      "id": 5,
+      "tipo": "FuenteConstante",
+      "nombre": "tl_cero",
+      "pos": [600.0, 20.0],
+      "params": { "valor": 0.0 }
+    },
+    {
+      "id": 6,
+      "tipo": "MaquinaDCImanesPermanentes",
+      "nombre": "pmdc_my1020",
+      "pos": [760.0, 100.0],
+      "params": { "r_a": 0.295, "L_a": 0.000436, "Kt": 0.1098, "J": 0.0022, "Bm": 0.0005, "mecanica_interna": false, "estados_iniciales": [0.0, 188.5, 0.0] }
+    },
+    {
+      "id": 7,
+      "tipo": "ConvertidorBoost",
+      "nombre": "boost",
+      "pos": [960.0, 100.0],
+      "params": { "L": 0.0015, "C": 0.00047, "R": 1000000.0, "estados_iniciales": [0.0, 36.0] }
+    },
+    {
+      "id": 8,
+      "tipo": "Suma",
+      "nombre": "error_corriente",
+      "pos": [560.0, 320.0],
+      "params": { "signos": "+-" }
+    },
+    {
+      "id": 9,
+      "tipo": "PID",
+      "nombre": "pid_corriente",
+      "pos": [700.0, 320.0],
+      "params": { "kp": 0.02, "ki": 5.0, "kd": 0.0, "tf": 0.001, "u_min": 0.05, "u_max": 0.9 }
+    },
+    {
+      "id": 10,
+      "tipo": "Saturar",
+      "nombre": "sat_duty",
+      "pos": [960.0, 320.0],
+      "params": { "u_min": 0.05, "u_max": 0.9 }
+    },
+    {
+      "id": 11,
+      "tipo": "FuenteConstante",
+      "nombre": "ref_corriente_5a",
+      "pos": [400.0, 320.0],
+      "params": { "valor": 5.0 }
+    },
+    {
+      "id": 12,
+      "tipo": "Scope",
+      "nombre": "Scope_Velocidad",
+      "pos": [360.0, 440.0],
+      "params": {}
+    },
+    {
+      "id": 13,
+      "tipo": "Scope",
+      "nombre": "Scope_Corriente_PMDC",
+      "pos": [680.0, 440.0],
+      "params": {}
+    },
+    {
+      "id": 14,
+      "tipo": "Scope",
+      "nombre": "Scope_Duty_Boost",
+      "pos": [1080.0, 320.0],
+      "params": {}
+    }
+  ],
+  "conexiones": [
+    { "de": [1, 0], "a": [2, 0] },
+    { "de": [1, 1], "a": [2, 1] },
+    { "de": [1, 2], "a": [2, 2] },
+    { "de": [1, 0], "a": [3, 0] },
+    { "de": [1, 1], "a": [3, 1] },
+    { "de": [1, 2], "a": [3, 2] },
+    { "de": [3, 0], "a": [2, 3] },
+    { "de": [3, 1], "a": [2, 4] },
+    { "de": [3, 2], "a": [2, 5] },
+    { "de": [3, 8], "a": [4, 0] },
+    { "de": [6, 3], "a": [4, 1] },
+    { "de": [5, 0], "a": [4, 2] },
+    { "de": [4, 0], "a": [3, 3] },
+    { "de": [4, 1], "a": [3, 4] },
+    { "de": [4, 0], "a": [6, 1] },
+    { "de": [4, 1], "a": [6, 2] },
+    { "de": [6, 5], "a": [7, 0] },
+    { "de": [11, 0], "a": [8, 0] },
+    { "de": [7, 1], "a": [8, 1] },
+    { "de": [8, 0], "a": [9, 0] },
+    { "de": [9, 0], "a": [10, 0] },
+    { "de": [10, 0], "a": [7, 1] },
+    { "de": [2, 0], "a": [12, 0] },
+    { "de": [6, 0], "a": [13, 0] },
+    { "de": [10, 0], "a": [14, 0] }
+  ]
+}

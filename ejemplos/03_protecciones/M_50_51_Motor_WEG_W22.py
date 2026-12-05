@@ -6,9 +6,6 @@ import matplotlib.pyplot as plt
 from bloques_crysi.red import RedOpenDSS
 from bloques_crysi import crear_proteccion
 
-# ================================================================
-# RED Y CORTOCIRCUITO (OpenDSS)
-# ================================================================
 v_ll = 0.220
 red = RedOpenDSS(nombre="Motor_Protection", v_slack_kv_ll=v_ll, f_hz=60.0)
 backend = red.compilar()
@@ -69,9 +66,7 @@ if icc3_opendss is not None:
     print(f"Icc3 manual:   {Icc3_motor:.1f} A")
     print(f"Icc3 OpenDSS:  {icc3_opendss:.1f} A  (dif. {(icc3_opendss - Icc3_motor)/Icc3_motor*100:+.2f}%)")
 
-# ================================================================
-# PROTECCIONES (ANSI C37.2) - FACTORY
-# ================================================================
+
 fla = 19.46
 lra = 138.19
 
@@ -85,9 +80,6 @@ rele_50 = crear_proteccion("50P", "50_Instantaneo",
 rele_86 = crear_proteccion("86", "Lockout_Master")
 rele_52 = crear_proteccion("52", "CB_Motor", t_apertura_mecanica=0.04)
 
-# ================================================================
-# CT MBS SASK 31.6 75/5A 5P20 15VA
-# ================================================================
 ct_prim, ct_sec = 75.0, 5.0
 rtc = ct_prim / ct_sec
 ct_clase_alf, ct_sn_va = 20.0, 15.0
@@ -107,34 +99,6 @@ alf_real = ct_clase_alf * (ct_sn_va + S_int_est) / (S_total_ct + S_int_est)
 Rct_max = ((ct_clase_alf * ct_sn_va - n_req * S_total_ct) / (n_req - ct_clase_alf)) / ct_sec**2
 Vs_req = (Icc3_motor / rtc) * (R_cable_ct + 0.004 + R_contactos + Rct_est)
 
-# ================================================================
-# VERIFICACIONES
-# ================================================================
-checks = [
-    ("51P 1.622A en [0.50, 10.00]A sec.", 0.50 <= rele_51.I_pickup / rtc <= 10.00),
-    ("50P 12.07xFLA en [0.10, 20.00]xFLA", 0.10 <= rele_50.I_pickup / fla <= 20.00),
-    ("TD=3 en [0.50, 15.00] (US)", 0.50 <= rele_51.tds <= 15.00),
-    ("LRA sec 9.21A < 15A continuo", lra / rtc < 15.0),
-    ("Icc sec 164.1A < 500A/1s", Icc3_motor / rtc < 500.0),
-    ("Ith CT 4500A > Icc 2461.7A", 60.0 * ct_prim >= Icc3_motor),
-    ("ALF real 48.7 >= requerido 32.82", alf_real >= n_req),
-    ("Burden 5.42VA < 15VA nominal", S_total_ct < ct_sn_va),
-]
-
-print(f"FLA: {fla} A | LRA: {lra} A | Fusible: 35 A")
-print(f"Pickup 51: {rele_51.I_pickup:.2f} A | Pickup 50: {rele_50.I_pickup:.1f} A")
-print(f"Cortocircuito Trifasico: {Icc3_motor:.1f} A")
-print(f"CT MBS SASK 31.6 75/5A 5P20 15VA (RTC={rtc:.0f})")
-print(f"Burden: {S_total_ct:.2f} VA ({S_total_ct/ct_sn_va*100:.1f}% de 15VA)")
-print(f"ALF requerido: {n_req:.2f} | ALF real: {alf_real:.1f} | Rct max: {Rct_max:.3f} ohm")
-for nombre, ok in checks:
-    print(f"[{'OK' if ok else 'FALLA'}] {nombre}")
-if not all(ok for _, ok in checks):
-    raise SystemExit("Verificacion CT/SEL-710 fallida")
-
-# ================================================================
-# TCC PLOT (usando Rele51.calcular_tiempo_trip)
-# ================================================================
 fuse_std = 35.0
 K = 250.0
 

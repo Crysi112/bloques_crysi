@@ -21,15 +21,21 @@ class Resistor(Componente):
         super().__init__(nombre, n1, n2)
         self.R = float(R)
 
+MNAResistor = Resistor
+
 class Capacitor(Componente):
     def __init__(self, nombre: str, n1: Nodo, n2: Nodo, C: float):
         super().__init__(nombre, n1, n2)
         self.C = float(C)
 
+MNACapacitor = Capacitor
+
 class Inductor(Componente):
     def __init__(self, nombre: str, n1: Nodo, n2: Nodo, L: float):
         super().__init__(nombre, n1, n2)
         self.L = float(L)
+
+MNAInductor = Inductor
 
 class VSource(Componente):
     def __init__(self, nombre: str, n1: Nodo, n2: Nodo, idx_u: int):

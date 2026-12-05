@@ -27,6 +27,12 @@ def _enviar_stop():
     except Exception:
         pass
 
+def _cerrar_hw(m):
+    try:
+        m.cerrar_hw()
+    except Exception:
+        pass
+
 def _graficar(res, nombre_ref, nombre_rpm, titulo):
     import numpy as np
     t    = res.t
@@ -34,6 +40,7 @@ def _graficar(res, nombre_ref, nombre_rpm, titulo):
     duty = np.asarray(res[nombre_ref], dtype=float)
 
     rpm_max = max(np.percentile(np.abs(rpm), 99) * 1.3, 50.0)
+    # Usar rango simétrico para ver giro inverso (RPM negativo)
     rpm_clip = np.clip(rpm, -rpm_max, rpm_max)
 
     fig, ax1 = plt.subplots(figsize=(10, 5))
@@ -45,7 +52,8 @@ def _graficar(res, nombre_ref, nombre_rpm, titulo):
     ax1.set_xlabel("Tiempo (s)")
     ax1.set_ylabel("Velocidad (RPM)", color='orange')
     ax2.set_ylabel("Duty cycle",      color='royalblue')
-    ax1.set_ylim(-rpm_max * 0.1, rpm_max)
+    # Rango simétrico para ver ambas direcciones
+    ax1.set_ylim(-rpm_max, rpm_max)
     ax2.set_ylim(-0.1, 1.1)
     ax1.grid(True)
     ax1.set_title(titulo)
@@ -72,6 +80,7 @@ def prueba_escalon():
     try:
         res = m.run(t_fin=tfin, registrar=[ref, motor.sensorVelocidad()])
     finally:
+        _cerrar_hw(m)
         _enviar_stop()
         print("  Motor detenido.")
 
@@ -96,6 +105,7 @@ def prueba_rampa():
     try:
         res = m.run(t_fin=tfin, registrar=[ref, motor.sensorVelocidad()])
     finally:
+        _cerrar_hw(m)
         _enviar_stop()
         print("  Motor detenido.")
 
@@ -120,6 +130,7 @@ def prueba_seno():
     try:
         res = m.run(t_fin=tfin, registrar=[ref, motor.sensorVelocidad()])
     finally:
+        _cerrar_hw(m)
         _enviar_stop()
         print("  Motor detenido.")
 
@@ -148,7 +159,7 @@ def prueba_identificacion():
     try:
         resA = m.run(t_fin=t_fin_a, registrar=[ref, motor.sensorVelocidad()])
     finally:
-        m.cerrar_hw()
+        _cerrar_hw(m)
         _enviar_stop()
         time.sleep(1.5)
 
@@ -164,7 +175,7 @@ def prueba_identificacion():
     try:
         resB = m2.run(t_fin=t_fin_b, registrar=[ref2, motor2.sensorVelocidad()])
     finally:
-        m2.cerrar_hw()
+        _cerrar_hw(m2)
         _enviar_stop()
         print("  Motor detenido.")
 
@@ -317,6 +328,7 @@ def prueba_fallo():
     try:
         res = m.run(t_fin=tfin, registrar=[fallo, motor.sensorVelocidad()])
     finally:
+        _cerrar_hw(m)
         _enviar_stop()
         print("  Motor detenido.")
 

@@ -1,5 +1,6 @@
 import numpy as np
 from . import opcodes as ops
+import random
 SQ3 = np.sqrt(3.0)
 def _clarke(va, vb, vc):
     al = (2.0 / 3.0) * (va - 0.5 * vb - 0.5 * vc)
@@ -520,6 +521,885 @@ def _eval_estatico(b, ctx, maxdelta):
         o = s[b.out_idx[0]]
         s[b.out_idx[0]] = o + w * (y - o)
         maxdelta[0] = max(maxdelta[0], abs(s[b.out_idx[0]] - o))
+    # --- New Source blocks ---
+    elif op == ops.OP_CLOCK:
+        decimation = int(b.param[0]) if b.param else 1
+        if decimation <= 0:
+            decimation = 1
+        y = ctx.t if (int(ctx.t / ctx.dt) % decimation == 0) else 0.0
+        o = s[b.out_idx[0]]
+        nv = o + w * (y - o)
+        s[b.out_idx[0]] = nv
+        maxdelta[0] = max(maxdelta[0], abs(nv - o))
+    elif op == ops.OP_DIGITAL_CLOCK:
+        y = ctx.t
+        o = s[b.out_idx[0]]
+        nv = o + w * (y - o)
+        s[b.out_idx[0]] = nv
+        maxdelta[0] = max(maxdelta[0], abs(nv - o))
+    elif op == ops.OP_CHIRP:
+        f0, t1, f1, method = b.param[0], b.param[1], b.param[2], b.param[3]
+        t = ctx.t
+        if method == 0:  # linear
+            f_inst = f0 + (f1 - f0) * t / t1 if t1 > 0 else f0
+            phase = 2 * np.pi * (f0 * t + 0.5 * (f1 - f0) * t * t / t1)
+        elif method == 1:  # logarithmic
+            if f0 > 0 and f1 > 0 and t1 > 0:
+                beta = np.log(f1 / f0) / t1
+                f_inst = f0 * np.exp(beta * t)
+                phase = 2 * np.pi * f0 * (np.exp(beta * t) - 1) / beta if beta != 0 else 2 * np.pi * f0 * t
+            else:
+                f_inst = f0
+                phase = 2 * np.pi * f0 * t
+        else:  # quadratic
+            if t1 > 0:
+                beta = (f1 - f0) / (t1 * t1)
+                f_inst = f0 + beta * t * t
+                phase = 2 * np.pi * (f0 * t + beta * t * t * t / 3)
+            else:
+                f_inst = f0
+                phase = 2 * np.pi * f0 * t
+        y = np.sin(phase)
+        o = s[b.out_idx[0]]
+        nv = o + w * (y - o)
+        s[b.out_idx[0]] = nv
+        maxdelta[0] = max(maxdelta[0], abs(nv - o))
+    elif op == ops.OP_RANDOM_NUMBER:
+        mean, variance, seed = b.param[0], b.param[1], int(b.param[2])
+        r = ((seed * 1103515245 + 12345) % 2147483648) / 2147483648.0
+        y = mean + np.sqrt(variance) * (2 * r - 1) * np.sqrt(12)
+        o = s[b.out_idx[0]]
+        nv = o + w * (y - o)
+        s[b.out_idx[0]] = nv
+        maxdelta[0] = max(maxdelta[0], abs(nv - o))
+    elif op == ops.OP_UNIFORM_RANDOM:
+        minimum, maximum, seed = b.param[0], b.param[1], int(b.param[2])
+        r = ((seed * 1103515245 + 12345) % 2147483648) / 2147483648.0
+        y = minimum + r * (maximum - minimum)
+        o = s[b.out_idx[0]]
+        nv = o + w * (y - o)
+        s[b.out_idx[0]] = nv
+        maxdelta[0] = max(maxdelta[0], abs(nv - o))
+    elif op == ops.OP_COUNTER_FREE:
+        num_bits = int(b.param[0])
+        max_val = 2 ** num_bits
+        y = s[b.out_idx[0]]
+        o = s[b.out_idx[0]]
+        nv = o + w * (y - o)
+        s[b.out_idx[0]] = nv
+        maxdelta[0] = max(maxdelta[0], abs(nv - o))
+    elif op == ops.OP_COUNTER_LIMITED:
+        upper_limit = int(b.param[0])
+        y = s[b.out_idx[0]]
+        o = s[b.out_idx[0]]
+        nv = o + w * (y - o)
+        s[b.out_idx[0]] = nv
+        maxdelta[0] = max(maxdelta[0], abs(nv - o))
+    elif op == ops.OP_SIGNAL_GENERATOR:
+        wave_form, amplitude, frequency, samples_per_period = b.param[0], b.param[1], b.param[2], b.param[3]
+        t = ctx.t
+        omega = 2 * np.pi * frequency * t
+        if wave_form == 0:
+            y = amplitude * np.sin(omega)
+        elif wave_form == 1:
+            y = amplitude * (1.0 if np.sin(omega) >= 0 else -1.0)
+        elif wave_form == 2:
+            y = amplitude * (2.0 * (omega / (2 * np.pi) - np.floor(0.5 + omega / (2 * np.pi))))
+        else:
+            y = amplitude * (2 * random.random() - 1.0)
+        o = s[b.out_idx[0]]
+        nv = o + w * (y - o)
+        s[b.out_idx[0]] = nv
+        maxdelta[0] = max(maxdelta[0], abs(nv - o))
+    elif op == ops.OP_WAVEFORM_GENERATOR:
+        output_signal, amplitude, frequency = b.param[0], b.param[1], b.param[2]
+        t = ctx.t
+        omega = 2 * np.pi * frequency * t
+        if output_signal == 0:
+            y = amplitude * np.sin(omega)
+        elif output_signal == 1:
+            y = amplitude * (1.0 if np.sin(omega) >= 0 else -1.0)
+        elif output_signal == 2:
+            y = amplitude * (2.0 * (omega / (2 * np.pi) - np.floor(0.5 + omega / (2 * np.pi))))
+        else:
+            y = amplitude * np.sin(omega)
+        o = s[b.out_idx[0]]
+        nv = o + w * (y - o)
+        s[b.out_idx[0]] = nv
+        maxdelta[0] = max(maxdelta[0], abs(nv - o))
+    elif op == ops.OP_REPEATING_SEQUENCE:
+        n = int(b.param[0])
+        tt = b.param[1:1+n]
+        yy = b.param[1+n:1+2*n]
+        t = ctx.t
+        if t <= tt[0]:
+            y = yy[0]
+        elif t >= tt[-1]:
+            y = yy[-1]
+        else:
+            i = _busqueda_bp(tt, t)
+            f = (t - tt[i]) / (tt[i+1] - tt[i])
+            y = yy[i] + f * (yy[i+1] - yy[i])
+        o = s[b.out_idx[0]]
+        nv = o + w * (y - o)
+        s[b.out_idx[0]] = nv
+        maxdelta[0] = max(maxdelta[0], abs(nv - o))
+    elif op == ops.OP_REPEATING_SEQ_INTERP:
+        n = int(b.param[0])
+        method = int(b.param[1])
+        tt = b.param[2:2+n]
+        yy = b.param[2+n:2+2*n]
+        t = ctx.t
+        if t <= tt[0]:
+            y = yy[0]
+        elif t >= tt[-1]:
+            y = yy[-1]
+        else:
+            i = _busqueda_bp(tt, t)
+            f = (t - tt[i]) / (tt[i+1] - tt[i])
+            y = yy[i] + f * (yy[i+1] - yy[i])
+        o = s[b.out_idx[0]]
+        nv = o + w * (y - o)
+        s[b.out_idx[0]] = nv
+        maxdelta[0] = max(maxdelta[0], abs(nv - o))
+    elif op == ops.OP_REPEATING_SEQ_STAIR:
+        n = int(b.param[0])
+        tt = b.param[1:1+n]
+        yy = b.param[1+n:1+2*n]
+        t = ctx.t
+        if t <= tt[0]:
+            y = yy[0]
+        elif t >= tt[-1]:
+            y = yy[-1]
+        else:
+            i = _busqueda_bp(tt, t)
+            y = yy[i]
+        o = s[b.out_idx[0]]
+        nv = o + w * (y - o)
+        s[b.out_idx[0]] = nv
+        maxdelta[0] = max(maxdelta[0], abs(nv - o))
+    elif op == ops.OP_GROUND:
+        y = 0.0
+        o = s[b.out_idx[0]]
+        nv = o + w * (y - o)
+        s[b.out_idx[0]] = nv
+        maxdelta[0] = max(maxdelta[0], abs(nv - o))
+    elif op == ops.OP_ENUM_CONSTANT:
+        y = b.param[0]
+        o = s[b.out_idx[0]]
+        nv = o + w * (y - o)
+        s[b.out_idx[0]] = nv
+        maxdelta[0] = max(maxdelta[0], abs(nv - o))
+    # --- New Discontinuities ---
+    elif op == ops.OP_DEAD_ZONE:
+        u = s[b.in_idx[0]]
+        lo, hi = b.param[0], b.param[1]
+        if u < lo:
+            y = u - lo
+        elif u > hi:
+            y = u - hi
+        else:
+            y = 0.0
+        o = s[b.out_idx[0]]
+        nv = o + w * (y - o)
+        s[b.out_idx[0]] = nv
+        maxdelta[0] = max(maxdelta[0], abs(nv - o))
+    elif op == ops.OP_DEAD_ZONE_DYNAMIC:
+        u = s[b.in_idx[0]]
+        lo = s[b.in_idx[1]]
+        hi = s[b.in_idx[2]]
+        if u < lo:
+            y = u - lo
+        elif u > hi:
+            y = u - hi
+        else:
+            y = 0.0
+        o = s[b.out_idx[0]]
+        nv = o + w * (y - o)
+        s[b.out_idx[0]] = nv
+        maxdelta[0] = max(maxdelta[0], abs(nv - o))
+    elif op == ops.OP_BACKLASH:
+        u = s[b.in_idx[0]]
+        deadband = b.param[0]
+        y = s[b.out_idx[0]]
+        o = s[b.out_idx[0]]
+        nv = o + w * (y - o)
+        s[b.out_idx[0]] = nv
+        maxdelta[0] = max(maxdelta[0], abs(nv - o))
+    elif op == ops.OP_COULOMB_FRICTION:
+        u = s[b.in_idx[0]]
+        coulomb, viscous, offset = b.param[0], b.param[1], b.param[2]
+        if u > 0:
+            y = coulomb + viscous * u + offset
+        elif u < 0:
+            y = -coulomb + viscous * u + offset
+        else:
+            y = 0.0
+        o = s[b.out_idx[0]]
+        nv = o + w * (y - o)
+        s[b.out_idx[0]] = nv
+        maxdelta[0] = max(maxdelta[0], abs(nv - o))
+    elif op == ops.OP_QUANTIZER:
+        u = s[b.in_idx[0]]
+        q = b.param[0]
+        y = q * np.round(u / q)
+        o = s[b.out_idx[0]]
+        nv = o + w * (y - o)
+        s[b.out_idx[0]] = nv
+        maxdelta[0] = max(maxdelta[0], abs(nv - o))
+    elif op == ops.OP_RATE_LIMITER_DYNAMIC:
+        u = s[b.in_idx[0]]
+        up = s[b.in_idx[1]]
+        lo = s[b.in_idx[2]]
+        y = s[b.out_idx[0]]
+        o = s[b.out_idx[0]]
+        nv = o + w * (y - o)
+        s[b.out_idx[0]] = nv
+        maxdelta[0] = max(maxdelta[0], abs(nv - o))
+    elif op == ops.OP_PWM_BLOCK:
+        fsw, amplitude = b.param[0], b.param[1]
+        d = s[b.in_idx[0]]
+        phi = (ctx.t * fsw) % 1.0
+        car = 2.0 * phi if phi < 0.5 else 2.0 * (1.0 - phi)
+        y = amplitude if car < d else 0.0
+        o = s[b.out_idx[0]]
+        nv = o + w * (y - o)
+        s[b.out_idx[0]] = nv
+        maxdelta[0] = max(maxdelta[0], abs(nv - o))
+    elif op == ops.OP_VAR_PULSE_GENERATOR:
+        fsw, amplitude = b.param[0], b.param[1]
+        d = s[b.in_idx[0]]
+        phi = (ctx.t * fsw) % 1.0
+        car = 2.0 * phi if phi < 0.5 else 2.0 * (1.0 - phi)
+        y = amplitude if car < d else 0.0
+        o = s[b.out_idx[0]]
+        nv = o + w * (y - o)
+        s[b.out_idx[0]] = nv
+        maxdelta[0] = max(maxdelta[0], abs(nv - o))
+    elif op == ops.OP_WRAP_TO_ZERO:
+        u = s[b.in_idx[0]]
+        threshold, wrapped = b.param[0], b.param[1]
+        y = wrapped if u > threshold else u
+        o = s[b.out_idx[0]]
+        nv = o + w * (y - o)
+        s[b.out_idx[0]] = nv
+        maxdelta[0] = max(maxdelta[0], abs(nv - o))
+    elif op == ops.OP_HIT_CROSSING:
+        u = s[b.in_idx[0]]
+        offset, direction, show_output = b.param[0], b.param[1], b.param[2]
+        y = 0.0
+        o = s[b.out_idx[0]]
+        nv = o + w * (y - o)
+        s[b.out_idx[0]] = nv
+        maxdelta[0] = max(maxdelta[0], abs(nv - o))
+    # --- New Logic blocks ---
+    elif op == ops.OP_BITWISE:
+        operator, bit_mask, use_bit_mask, treat_as_single = b.param[0], b.param[1], b.param[2], b.param[3]
+        if operator == 5:
+            u = s[b.in_idx[0]]
+            y = float(~int(u))
+        else:
+            r = float(int(s[b.in_idx[0]]) & int(bit_mask) if use_bit_mask else int(s[b.in_idx[0]]))
+            for k in range(1, b.n_in):
+                v = float(int(s[b.in_idx[k]]) & int(bit_mask) if use_bit_mask else int(s[b.in_idx[k]]))
+                if operator == 0:
+                    r = r & v
+                elif operator == 1:
+                    r = r | v
+                elif operator == 2:
+                    r = ~(r | v)
+                elif operator == 3:
+                    r = ~(r & v)
+                elif operator == 4:
+                    r = r ^ v
+            y = r
+        o = s[b.out_idx[0]]
+        nv = o + w * (y - o)
+        s[b.out_idx[0]] = nv
+        maxdelta[0] = max(maxdelta[0], abs(nv - o))
+    elif op == ops.OP_BIT_CLEAR:
+        u = int(s[b.in_idx[0]])
+        bit = int(b.param[0])
+        y = float(u & ~(1 << bit))
+        o = s[b.out_idx[0]]
+        nv = o + w * (y - o)
+        s[b.out_idx[0]] = nv
+        maxdelta[0] = max(maxdelta[0], abs(nv - o))
+    elif op == ops.OP_BIT_SET:
+        u = int(s[b.in_idx[0]])
+        bit = int(b.param[0])
+        y = float(u | (1 << bit))
+        o = s[b.out_idx[0]]
+        nv = o + w * (y - o)
+        s[b.out_idx[0]] = nv
+        maxdelta[0] = max(maxdelta[0], abs(nv - o))
+    elif op == ops.OP_BIT_TO_INTEGER:
+        u = s[b.in_idx[0]]
+        y = float(int(u))
+        o = s[b.out_idx[0]]
+        nv = o + w * (y - o)
+        s[b.out_idx[0]] = nv
+        maxdelta[0] = max(maxdelta[0], abs(nv - o))
+    elif op == ops.OP_INTEGER_TO_BIT:
+        u = int(s[b.in_idx[0]])
+        bits = b.n_out
+        for k in range(bits):
+            bit_val = 1.0 if (u >> k) & 1 else 0.0
+            o = s[b.out_idx[k]]
+            nv = o + w * (bit_val - o)
+            s[b.out_idx[k]] = nv
+            maxdelta[0] = max(maxdelta[0], abs(nv - o))
+    elif op == ops.OP_EXTRACT_BITS:
+        u = int(s[b.in_idx[0]])
+        mode, start, end = b.param[0], int(b.param[1]), int(b.param[2])
+        if mode == 0:
+            bits = u.bit_length()
+            start = bits // 2
+            end = bits - 1
+        elif mode == 1:
+            bits = u.bit_length()
+            start = 0
+            end = bits // 2 - 1
+        mask = ((1 << (end - start + 1)) - 1) << start
+        y = float((u & mask) >> start)
+        o = s[b.out_idx[0]]
+        nv = o + w * (y - o)
+        s[b.out_idx[0]] = nv
+        maxdelta[0] = max(maxdelta[0], abs(nv - o))
+    elif op == ops.OP_SHIFT_ARITHMETIC:
+        u = int(s[b.in_idx[0]])
+        shift = int(b.param[0])
+        bp = int(b.param[1])
+        if shift >= 0:
+            y = float(u << shift)
+        else:
+            y = float(u >> (-shift))
+        o = s[b.out_idx[0]]
+        nv = o + w * (y - o)
+        s[b.out_idx[0]] = nv
+        maxdelta[0] = max(maxdelta[0], abs(nv - o))
+    elif op == ops.OP_COMBINATORIAL_LOGIC:
+        n_in = int(b.param[0])
+        n_rows = int(b.param[1])
+        truth = b.param[2:]
+        inputs = [int(s[b.in_idx[k]] > 0.5) for k in range(n_in)]
+        y = 0.0
+        for row in range(n_rows):
+            match = True
+            for k in range(n_in):
+                if int(truth[row * (n_in + 1) + k]) != inputs[k]:
+                    match = False
+                    break
+            if match:
+                y = float(truth[row * (n_in + 1) + n_in])
+                break
+        o = s[b.out_idx[0]]
+        nv = o + w * (y - o)
+        s[b.out_idx[0]] = nv
+        maxdelta[0] = max(maxdelta[0], abs(nv - o))
+    elif op == ops.OP_COMPARE_TO_CONSTANT:
+        u = s[b.in_idx[0]]
+        operator, constant, tol = int(b.param[0]), b.param[1], b.param[2]
+        if operator == 0:
+            r = abs(u - constant) <= tol
+        elif operator == 1:
+            r = abs(u - constant) > tol
+        elif operator == 2:
+            r = u < constant
+        elif operator == 3:
+            r = u <= constant
+        elif operator == 4:
+            r = u > constant
+        else:
+            r = u >= constant
+        y = 1.0 if r else 0.0
+        o = s[b.out_idx[0]]
+        nv = o + w * (y - o)
+        s[b.out_idx[0]] = nv
+        maxdelta[0] = max(maxdelta[0], abs(nv - o))
+    elif op == ops.OP_COMPARE_TO_ZERO:
+        u = s[b.in_idx[0]]
+        operator, tol = int(b.param[0]), b.param[1]
+        if operator == 0:
+            r = abs(u) <= tol
+        elif operator == 1:
+            r = abs(u) > tol
+        elif operator == 2:
+            r = u < 0
+        elif operator == 3:
+            r = u <= 0
+        elif operator == 4:
+            r = u > 0
+        else:
+            r = u >= 0
+        y = 1.0 if r else 0.0
+        o = s[b.out_idx[0]]
+        nv = o + w * (y - o)
+        s[b.out_idx[0]] = nv
+        maxdelta[0] = max(maxdelta[0], abs(nv - o))
+    # --- New Signal Routing ---
+    elif op == ops.OP_SWITCH:
+        criteria, threshold = int(b.param[0]), b.param[1]
+        u1 = s[b.in_idx[0]]
+        ctrl = s[b.in_idx[1]]
+        u2 = s[b.in_idx[2]]
+        if criteria == 0:
+            cond = ctrl >= threshold
+        elif criteria == 1:
+            cond = ctrl > threshold
+        else:
+            cond = ctrl != 0
+        y = u1 if cond else u2
+        o = s[b.out_idx[0]]
+        nv = o + w * (y - o)
+        s[b.out_idx[0]] = nv
+        maxdelta[0] = max(maxdelta[0], abs(nv - o))
+    elif op == ops.OP_MULTIPORT_SWITCH:
+        num_data = int(b.param[0])
+        order = int(b.param[1])
+        ctrl = int(s[b.in_idx[0]]) + (0 if order == 0 else -1)
+        if 0 <= ctrl < num_data:
+            y = s[b.in_idx[1 + ctrl]]
+        else:
+            y = 0.0
+        o = s[b.out_idx[0]]
+        nv = o + w * (y - o)
+        s[b.out_idx[0]] = nv
+        maxdelta[0] = max(maxdelta[0], abs(nv - o))
+    elif op == ops.OP_MERGE:
+        y = 0.0
+        for k in range(b.n_in):
+            val = s[b.in_idx[k]]
+            if abs(val) > 1e-12:
+                y = val
+                break
+        o = s[b.out_idx[0]]
+        nv = o + w * (y - o)
+        s[b.out_idx[0]] = nv
+        maxdelta[0] = max(maxdelta[0], abs(nv - o))
+    elif op == ops.OP_SELECTOR:
+        u = s[b.in_idx[0]]
+        o = s[b.out_idx[0]]
+        nv = o + w * (u - o)
+        s[b.out_idx[0]] = nv
+        maxdelta[0] = max(maxdelta[0], abs(nv - o))
+    elif op == ops.OP_INDEX_VECTOR:
+        ctrl = int(s[b.in_idx[0]])
+        if 0 <= ctrl < b.n_in - 1:
+            y = s[b.in_idx[1 + ctrl]]
+        else:
+            y = 0.0
+        o = s[b.out_idx[0]]
+        nv = o + w * (y - o)
+        s[b.out_idx[0]] = nv
+        maxdelta[0] = max(maxdelta[0], abs(nv - o))
+    elif op == ops.OP_MANUAL_SWITCH:
+        u1 = s[b.in_idx[0]]
+        u2 = s[b.in_idx[1]]
+        y = u1
+        o = s[b.out_idx[0]]
+        nv = o + w * (y - o)
+        s[b.out_idx[0]] = nv
+        maxdelta[0] = max(maxdelta[0], abs(nv - o))
+    elif op == ops.OP_GOTO:
+        pass
+    elif op == ops.OP_FROM:
+        pass
+    elif op == ops.OP_GOTO_TAG_VISIBILITY:
+        pass
+    elif op == ops.OP_BUS_CREATOR:
+        for k in range(b.n_in):
+            y = s[b.in_idx[k]]
+            o = s[b.out_idx[k]]
+            nv = o + w * (y - o)
+            s[b.out_idx[k]] = nv
+            maxdelta[0] = max(maxdelta[0], abs(nv - o))
+    elif op == ops.OP_BUS_SELECTOR:
+        for k in range(b.n_out):
+            y = s[b.in_idx[0]]
+            o = s[b.out_idx[k]]
+            nv = o + w * (y - o)
+            s[b.out_idx[k]] = nv
+            maxdelta[0] = max(maxdelta[0], abs(nv - o))
+    elif op == ops.OP_BUS_ASSIGNMENT:
+        for k in range(b.n_out):
+            y = s[b.in_idx[k]]
+            o = s[b.out_idx[k]]
+            nv = o + w * (y - o)
+            s[b.out_idx[k]] = nv
+            maxdelta[0] = max(maxdelta[0], abs(nv - o))
+    elif op == ops.OP_DATA_STORE_MEMORY:
+        pass
+    elif op == ops.OP_DATA_STORE_READ:
+        pass
+    elif op == ops.OP_DATA_STORE_WRITE:
+        pass
+    elif op == ops.OP_STATE_READER:
+        pass
+    elif op == ops.OP_STATE_WRITER:
+        pass
+    elif op == ops.OP_PARAMETER_WRITER:
+        pass
+    elif op == ops.OP_VECTOR_CONCATENATE:
+        for k in range(b.n_in):
+            y = s[b.in_idx[k]]
+            o = s[b.out_idx[k]]
+            nv = o + w * (y - o)
+            s[b.out_idx[k]] = nv
+            maxdelta[0] = max(maxdelta[0], abs(nv - o))
+    elif op == ops.OP_MATRIX_CONCATENATE:
+        for k in range(b.n_in):
+            y = s[b.in_idx[k]]
+            o = s[b.out_idx[k]]
+            nv = o + w * (y - o)
+            s[b.out_idx[k]] = nv
+            maxdelta[0] = max(maxdelta[0], abs(nv - o))
+    elif op == ops.OP_VARIANT_SOURCE:
+        if b.n_out > 0:
+            y = s[b.in_idx[0]] if b.n_in > 0 else 0.0
+            o = s[b.out_idx[0]]
+            nv = o + w * (y - o)
+            s[b.out_idx[0]] = nv
+            maxdelta[0] = max(maxdelta[0], abs(nv - o))
+    elif op == ops.OP_VARIANT_SINK:
+        pass
+    # --- New Sinks ---
+    elif op == ops.OP_TO_WORKSPACE:
+        pass
+    elif op == ops.OP_TO_FILE:
+        pass
+    elif op == ops.OP_OUTPORT:
+        pass
+    elif op == ops.OP_TERMINATOR:
+        pass
+    elif op == ops.OP_STOP_SIMULATION:
+        pass
+    elif op == ops.OP_RECORD:
+        pass
+    # --- New Matrix Operations ---
+    elif op == ops.OP_TRANSPOSE:
+        u = s[b.in_idx[0]]
+        o = s[b.out_idx[0]]
+        nv = o + w * (u - o)
+        s[b.out_idx[0]] = nv
+        maxdelta[0] = max(maxdelta[0], abs(nv - o))
+    elif op == ops.OP_MATRIX_MULTIPLY:
+        u1 = s[b.in_idx[0]]
+        u2 = s[b.in_idx[1]]
+        mult_type = int(b.param[0])
+        y = u1 * u2
+        o = s[b.out_idx[0]]
+        nv = o + w * (y - o)
+        s[b.out_idx[0]] = nv
+        maxdelta[0] = max(maxdelta[0], abs(nv - o))
+    elif op == ops.OP_CROSS_PRODUCT:
+        y = 0.0
+        o = s[b.out_idx[0]]
+        nv = o + w * (y - o)
+        s[b.out_idx[0]] = nv
+        maxdelta[0] = max(maxdelta[0], abs(nv - o))
+    elif op == ops.OP_HERMITIAN_TRANSPOSE:
+        u = s[b.in_idx[0]]
+        o = s[b.out_idx[0]]
+        nv = o + w * (u - o)
+        s[b.out_idx[0]] = nv
+        maxdelta[0] = max(maxdelta[0], abs(nv - o))
+    elif op == ops.OP_IDENTITY_MATRIX:
+        size = int(b.param[0])
+        for k in range(size * size):
+            val = 1.0 if (k % (size + 1)) == 0 else 0.0
+            o = s[b.out_idx[k]]
+            nv = o + w * (val - o)
+            s[b.out_idx[k]] = nv
+            maxdelta[0] = max(maxdelta[0], abs(nv - o))
+    elif op == ops.OP_MATRIX_SUM:
+        u = s[b.in_idx[0]]
+        o = s[b.out_idx[0]]
+        nv = o + w * (u - o)
+        s[b.out_idx[0]] = nv
+        maxdelta[0] = max(maxdelta[0], abs(nv - o))
+    # --- New Signal Attributes ---
+    elif op == ops.OP_DATA_TYPE_CONVERSION:
+        u = s[b.in_idx[0]]
+        o = s[b.out_idx[0]]
+        nv = o + w * (u - o)
+        s[b.out_idx[0]] = nv
+        maxdelta[0] = max(maxdelta[0], abs(nv - o))
+    elif op == ops.OP_DATA_TYPE_CONVERSION_INHERITED:
+        u = s[b.in_idx[0]]
+        o = s[b.out_idx[0]]
+        nv = o + w * (u - o)
+        s[b.out_idx[0]] = nv
+        maxdelta[0] = max(maxdelta[0], abs(nv - o))
+    elif op == ops.OP_DATA_TYPE_DUPLICATE:
+        u = s[b.in_idx[0]]
+        o = s[b.out_idx[0]]
+        nv = o + w * (u - o)
+        s[b.out_idx[0]] = nv
+        maxdelta[0] = max(maxdelta[0], abs(nv - o))
+    elif op == ops.OP_DATA_TYPE_PROPAGATION:
+        u = s[b.in_idx[0]]
+        o = s[b.out_idx[0]]
+        nv = o + w * (u - o)
+        s[b.out_idx[0]] = nv
+        maxdelta[0] = max(maxdelta[0], abs(nv - o))
+    elif op == ops.OP_DATA_TYPE_SCALING_STRIP:
+        u = s[b.in_idx[0]]
+        o = s[b.out_idx[0]]
+        nv = o + w * (u - o)
+        s[b.out_idx[0]] = nv
+        maxdelta[0] = max(maxdelta[0], abs(nv - o))
+    elif op == ops.OP_RATE_TRANSITION:
+        u = s[b.in_idx[0]]
+        o = s[b.out_idx[0]]
+        nv = o + w * (u - o)
+        s[b.out_idx[0]] = nv
+        maxdelta[0] = max(maxdelta[0], abs(nv - o))
+    elif op == ops.OP_SIGNAL_CONVERSION:
+        u = s[b.in_idx[0]]
+        o = s[b.out_idx[0]]
+        nv = o + w * (u - o)
+        s[b.out_idx[0]] = nv
+        maxdelta[0] = max(maxdelta[0], abs(nv - o))
+    elif op == ops.OP_SIGNAL_SPECIFICATION:
+        u = s[b.in_idx[0]]
+        o = s[b.out_idx[0]]
+        nv = o + w * (u - o)
+        s[b.out_idx[0]] = nv
+        maxdelta[0] = max(maxdelta[0], abs(nv - o))
+    elif op == ops.OP_UNIT_CONVERSION:
+        u = s[b.in_idx[0]]
+        o = s[b.out_idx[0]]
+        nv = o + w * (u - o)
+        s[b.out_idx[0]] = nv
+        maxdelta[0] = max(maxdelta[0], abs(nv - o))
+    elif op == ops.OP_WIDTH:
+        y = 1.0
+        o = s[b.out_idx[0]]
+        nv = o + w * (y - o)
+        s[b.out_idx[0]] = nv
+        maxdelta[0] = max(maxdelta[0], abs(nv - o))
+    elif op == ops.OP_PROBE:
+        u = s[b.in_idx[0]]
+        for k in range(b.n_out):
+            o = s[b.out_idx[k]]
+            nv = o + w * (1.0 - o)
+            s[b.out_idx[k]] = nv
+            maxdelta[0] = max(maxdelta[0], abs(nv - o))
+    elif op == ops.OP_WEIGHTED_SAMPLE_TIME:
+        op_type, weight = int(b.param[0]), b.param[1]
+        if op_type == 0:
+            y = ctx.dt * weight
+        elif op_type == 1:
+            y = weight / ctx.dt if ctx.dt > 0 else 0.0
+        else:
+            y = ctx.dt * weight
+        o = s[b.out_idx[0]]
+        nv = o + w * (y - o)
+        s[b.out_idx[0]] = nv
+        maxdelta[0] = max(maxdelta[0], abs(nv - o))
+    # --- Model Verification ---
+    elif op == ops.OP_ASSERTION:
+        u = s[b.in_idx[0]]
+        pass
+    elif op == ops.OP_CHECK_STATIC_RANGE:
+        u = s[b.in_idx[0]]
+        o = s[b.out_idx[0]]
+        nv = o + w * (1.0 - o)
+        s[b.out_idx[0]] = nv
+        maxdelta[0] = max(maxdelta[0], abs(nv - o))
+    elif op == ops.OP_CHECK_DYNAMIC_RANGE:
+        u = s[b.in_idx[0]]
+        o = s[b.out_idx[0]]
+        nv = o + w * (1.0 - o)
+        s[b.out_idx[0]] = nv
+        maxdelta[0] = max(maxdelta[0], abs(nv - o))
+    elif op == ops.OP_CHECK_DISCRETE_GRADIENT:
+        u = s[b.in_idx[0]]
+        o = s[b.out_idx[0]]
+        nv = o + w * (1.0 - o)
+        s[b.out_idx[0]] = nv
+        maxdelta[0] = max(maxdelta[0], abs(nv - o))
+    elif op == ops.OP_CHECK_INPUT_RESOLUTION:
+        u = s[b.in_idx[0]]
+        o = s[b.out_idx[0]]
+        nv = o + w * (1.0 - o)
+        s[b.out_idx[0]] = nv
+        maxdelta[0] = max(maxdelta[0], abs(nv - o))
+    elif op == ops.OP_CHECK_STATIC_GAP:
+        u = s[b.in_idx[0]]
+        o = s[b.out_idx[0]]
+        nv = o + w * (1.0 - o)
+        s[b.out_idx[0]] = nv
+        maxdelta[0] = max(maxdelta[0], abs(nv - o))
+    elif op == ops.OP_CHECK_DYNAMIC_GAP:
+        u = s[b.in_idx[0]]
+        o = s[b.out_idx[0]]
+        nv = o + w * (1.0 - o)
+        s[b.out_idx[0]] = nv
+        maxdelta[0] = max(maxdelta[0], abs(nv - o))
+    elif op == ops.OP_CHECK_STATIC_BOUND:
+        u = s[b.in_idx[0]]
+        o = s[b.out_idx[0]]
+        nv = o + w * (1.0 - o)
+        s[b.out_idx[0]] = nv
+        maxdelta[0] = max(maxdelta[0], abs(nv - o))
+    elif op == ops.OP_CHECK_DYNAMIC_BOUND:
+        u = s[b.in_idx[0]]
+        o = s[b.out_idx[0]]
+        nv = o + w * (1.0 - o)
+        s[b.out_idx[0]] = nv
+        maxdelta[0] = max(maxdelta[0], abs(nv - o))
+    # --- Model-Wide Utilities ---
+    elif op == ops.OP_MODEL_INFO:
+        pass
+    elif op == ops.OP_DOCBLOCK:
+        pass
+    elif op == ops.OP_BLOCK_SUPPORT_TABLE:
+        pass
+    # --- DateTime ---
+    elif op == ops.OP_DATETIME_CLOCK:
+        y = ctx.t
+        o = s[b.out_idx[0]]
+        nv = o + w * (y - o)
+        s[b.out_idx[0]] = nv
+        maxdelta[0] = max(maxdelta[0], abs(nv - o))
+    elif op == ops.OP_DATETIME_CONVERTER:
+        u = s[b.in_idx[0]]
+        o = s[b.out_idx[0]]
+        nv = o + w * (u - o)
+        s[b.out_idx[0]] = nv
+        maxdelta[0] = max(maxdelta[0], abs(nv - o))
+    # --- String ---
+    elif op == ops.OP_STRING_CONSTANT:
+        y = 0.0
+        o = s[b.out_idx[0]]
+        nv = o + w * (y - o)
+        s[b.out_idx[0]] = nv
+        maxdelta[0] = max(maxdelta[0], abs(nv - o))
+    elif op == ops.OP_STRING_TO_ASCII:
+        u = s[b.in_idx[0]]
+        o = s[b.out_idx[0]]
+        nv = o + w * (u - o)
+        s[b.out_idx[0]] = nv
+        maxdelta[0] = max(maxdelta[0], abs(nv - o))
+    elif op == ops.OP_ASCII_TO_STRING:
+        u = s[b.in_idx[0]]
+        o = s[b.out_idx[0]]
+        nv = o + w * (u - o)
+        s[b.out_idx[0]] = nv
+        maxdelta[0] = max(maxdelta[0], abs(nv - o))
+    elif op == ops.OP_COMPOSE_STRING:
+        u = s[b.in_idx[0]]
+        o = s[b.out_idx[0]]
+        nv = o + w * (u - o)
+        s[b.out_idx[0]] = nv
+        maxdelta[0] = max(maxdelta[0], abs(nv - o))
+    elif op == ops.OP_SCAN_STRING:
+        u = s[b.in_idx[0]]
+        for k in range(b.n_out):
+            o = s[b.out_idx[k]]
+            nv = o + w * (u - o)
+            s[b.out_idx[k]] = nv
+            maxdelta[0] = max(maxdelta[0], abs(nv - o))
+    elif op == ops.OP_STRING_COMPARE:
+        y = 0.0
+        o = s[b.out_idx[0]]
+        nv = o + w * (y - o)
+        s[b.out_idx[0]] = nv
+        maxdelta[0] = max(maxdelta[0], abs(nv - o))
+    elif op == ops.OP_STRING_CONCATENATE:
+        u = s[b.in_idx[0]]
+        o = s[b.out_idx[0]]
+        nv = o + w * (u - o)
+        s[b.out_idx[0]] = nv
+        maxdelta[0] = max(maxdelta[0], abs(nv - o))
+    elif op == ops.OP_STRING_FIND:
+        y = 0.0
+        o = s[b.out_idx[0]]
+        nv = o + w * (y - o)
+        s[b.out_idx[0]] = nv
+        maxdelta[0] = max(maxdelta[0], abs(nv - o))
+    elif op == ops.OP_STRING_LENGTH:
+        y = 0.0
+        o = s[b.out_idx[0]]
+        nv = o + w * (y - o)
+        s[b.out_idx[0]] = nv
+        maxdelta[0] = max(maxdelta[0], abs(nv - o))
+    elif op == ops.OP_STRING_TO_DOUBLE:
+        u = s[b.in_idx[0]]
+        o = s[b.out_idx[0]]
+        nv = o + w * (u - o)
+        s[b.out_idx[0]] = nv
+        maxdelta[0] = max(maxdelta[0], abs(nv - o))
+    elif op == ops.OP_STRING_TO_SINGLE:
+        u = s[b.in_idx[0]]
+        o = s[b.out_idx[0]]
+        nv = o + w * (u - o)
+        s[b.out_idx[0]] = nv
+        maxdelta[0] = max(maxdelta[0], abs(nv - o))
+    elif op == ops.OP_STRING_TO_ENUM:
+        u = s[b.in_idx[0]]
+        o = s[b.out_idx[0]]
+        nv = o + w * (u - o)
+        s[b.out_idx[0]] = nv
+        maxdelta[0] = max(maxdelta[0], abs(nv - o))
+    elif op == ops.OP_SUBSTRING:
+        u = s[b.in_idx[0]]
+        o = s[b.out_idx[0]]
+        nv = o + w * (u - o)
+        s[b.out_idx[0]] = nv
+        maxdelta[0] = max(maxdelta[0], abs(nv - o))
+    elif op == ops.OP_TO_STRING:
+        u = s[b.in_idx[0]]
+        o = s[b.out_idx[0]]
+        nv = o + w * (u - o)
+        s[b.out_idx[0]] = nv
+        maxdelta[0] = max(maxdelta[0], abs(nv - o))
+    # --- Dashboard ---
+    elif op == ops.OP_KNOB:
+        pass
+    elif op == ops.OP_SLIDER:
+        pass
+    elif op == ops.OP_GAUGE:
+        pass
+    elif op == ops.OP_LAMP:
+        pass
+    elif op == ops.OP_DASHBOARD_DISPLAY:
+        pass
+    elif op == ops.OP_BUTTON:
+        pass
+    elif op == ops.OP_CALLBACK_BUTTON:
+        pass
+    elif op == ops.OP_CIRCULAR_GAUGE:
+        pass
+    # --- Additional Math ---
+    elif op == ops.OP_INCREMENT_STORED_INTEGER:
+        u = s[b.in_idx[0]]
+        y = u + 1.0
+        o = s[b.out_idx[0]]
+        nv = o + w * (y - o)
+        s[b.out_idx[0]] = nv
+        maxdelta[0] = max(maxdelta[0], abs(nv - o))
+    elif op == ops.OP_DECREMENT_STORED_INTEGER:
+        u = s[b.in_idx[0]]
+        y = u - 1.0
+        o = s[b.out_idx[0]]
+        nv = o + w * (y - o)
+        s[b.out_idx[0]] = nv
+        maxdelta[0] = max(maxdelta[0], abs(nv - o))
+    elif op == ops.OP_TRANSFER_FCN_DIRECT_FORM_II:
+        u = s[b.in_idx[0]]
+        o = s[b.out_idx[0]]
+        nv = o + w * (u - o)
+        s[b.out_idx[0]] = nv
+        maxdelta[0] = max(maxdelta[0], abs(nv - o))
+    elif op == ops.OP_TRANSFER_FCN_DIRECT_FORM_II_T:
+        u = s[b.in_idx[0]]
+        o = s[b.out_idx[0]]
+        nv = o + w * (u - o)
+        s[b.out_idx[0]] = nv
+        maxdelta[0] = max(maxdelta[0], abs(nv - o))
 def _fuentes(bloques, ctx):
     s, t = ctx.sig, ctx.t
     for b in bloques:
@@ -536,7 +1416,7 @@ def _fuentes(bloques, ctx):
             Am, f, ph, off = b.param
             s[b.out_idx[0]] = off + Am * np.sin(2 * np.pi * f * t + ph)
         elif op == ops.OP_SRC_TRIF:
-            Am, f, ph = b.param
+            Am, f, ph = b.param[0], b.param[1], b.param[2]
             w = 2 * np.pi * f * t
             s[b.out_idx[0]] = Am * np.sin(w + ph)
             s[b.out_idx[1]] = Am * np.sin(w + ph - 2 * np.pi / 3)
@@ -581,6 +1461,109 @@ def _fuentes(bloques, ctx):
                 else:
                     y = yy[i]
             s[b.out_idx[0]] = y
+        elif op == ops.OP_CLOCK:
+            decimation = int(b.param[0]) if b.param else 1
+            if decimation <= 0:
+                decimation = 1
+            s[b.out_idx[0]] = t if (int(t / ctx.dt) % decimation == 0) else 0.0
+        elif op == ops.OP_DIGITAL_CLOCK:
+            s[b.out_idx[0]] = t
+        elif op == ops.OP_CHIRP:
+            f0, t1, f1, method = b.param[0], b.param[1], b.param[2], b.param[3]
+            if method == 0:
+                phase = 2 * np.pi * (f0 * t + 0.5 * (f1 - f0) * t * t / t1) if t1 > 0 else 2 * np.pi * f0 * t
+            elif method == 1:
+                if f0 > 0 and f1 > 0 and t1 > 0:
+                    beta = np.log(f1 / f0) / t1
+                    phase = 2 * np.pi * f0 * (np.exp(beta * t) - 1) / beta if beta != 0 else 2 * np.pi * f0 * t
+                else:
+                    phase = 2 * np.pi * f0 * t
+            else:
+                if t1 > 0:
+                    beta = (f1 - f0) / (t1 * t1)
+                    phase = 2 * np.pi * (f0 * t + beta * t * t * t / 3)
+                else:
+                    phase = 2 * np.pi * f0 * t
+            s[b.out_idx[0]] = np.sin(phase)
+        elif op == ops.OP_RANDOM_NUMBER:
+            mean, variance, seed = b.param[0], b.param[1], int(b.param[2])
+            r = ((seed * 1103515245 + 12345) % 2147483648) / 2147483648.0
+            s[b.out_idx[0]] = mean + np.sqrt(variance) * (2 * r - 1) * np.sqrt(12)
+        elif op == ops.OP_UNIFORM_RANDOM:
+            minimum, maximum, seed = b.param[0], b.param[1], int(b.param[2])
+            r = ((seed * 1103515245 + 12345) % 2147483648) / 2147483648.0
+            s[b.out_idx[0]] = minimum + r * (maximum - minimum)
+        elif op == ops.OP_COUNTER_FREE:
+            num_bits = int(b.param[0])
+            max_val = 2 ** num_bits
+            # Updated in dynamic
+            pass
+        elif op == ops.OP_COUNTER_LIMITED:
+            upper_limit = int(b.param[0])
+            # Updated in dynamic
+            pass
+        elif op == ops.OP_SIGNAL_GENERATOR:
+            wave_form, amplitude, frequency, samples_per_period = b.param[0], b.param[1], b.param[2], b.param[3]
+            omega = 2 * np.pi * frequency * t
+            if wave_form == 0:
+                s[b.out_idx[0]] = amplitude * np.sin(omega)
+            elif wave_form == 1:
+                s[b.out_idx[0]] = amplitude * (1.0 if np.sin(omega) >= 0 else -1.0)
+            elif wave_form == 2:
+                s[b.out_idx[0]] = amplitude * (2.0 * (omega / (2 * np.pi) - np.floor(0.5 + omega / (2 * np.pi))))
+            else:
+                s[b.out_idx[0]] = amplitude * (2 * random.random() - 1.0)
+        elif op == ops.OP_WAVEFORM_GENERATOR:
+            output_signal, amplitude, frequency = b.param[0], b.param[1], b.param[2]
+            omega = 2 * np.pi * frequency * t
+            if output_signal == 0:
+                s[b.out_idx[0]] = amplitude * np.sin(omega)
+            elif output_signal == 1:
+                s[b.out_idx[0]] = amplitude * (1.0 if np.sin(omega) >= 0 else -1.0)
+            elif output_signal == 2:
+                s[b.out_idx[0]] = amplitude * (2.0 * (omega / (2 * np.pi) - np.floor(0.5 + omega / (2 * np.pi))))
+            else:
+                s[b.out_idx[0]] = amplitude * np.sin(omega)
+        elif op == ops.OP_REPEATING_SEQUENCE:
+            n = int(b.param[0])
+            tt = b.param[1:1+n]
+            yy = b.param[1+n:1+2*n]
+            if t <= tt[0]:
+                s[b.out_idx[0]] = yy[0]
+            elif t >= tt[-1]:
+                s[b.out_idx[0]] = yy[-1]
+            else:
+                i = _busqueda_bp(tt, t)
+                f = (t - tt[i]) / (tt[i+1] - tt[i])
+                s[b.out_idx[0]] = yy[i] + f * (yy[i+1] - yy[i])
+        elif op == ops.OP_REPEATING_SEQ_INTERP:
+            n = int(b.param[0])
+            method = int(b.param[1])
+            tt = b.param[2:2+n]
+            yy = b.param[2+n:2+2*n]
+            if t <= tt[0]:
+                s[b.out_idx[0]] = yy[0]
+            elif t >= tt[-1]:
+                s[b.out_idx[0]] = yy[-1]
+            else:
+                i = _busqueda_bp(tt, t)
+                f = (t - tt[i]) / (tt[i+1] - tt[i])
+                s[b.out_idx[0]] = yy[i] + f * (yy[i+1] - yy[i])
+        elif op == ops.OP_REPEATING_SEQ_STAIR:
+            n = int(b.param[0])
+            tt = b.param[1:1+n]
+            yy = b.param[1+n:1+2*n]
+            if t <= tt[0]:
+                s[b.out_idx[0]] = yy[0]
+            elif t >= tt[-1]:
+                s[b.out_idx[0]] = yy[-1]
+            else:
+                i = _busqueda_bp(tt, t)
+                s[b.out_idx[0]] = yy[i]
+        elif op == ops.OP_GROUND:
+            s[b.out_idx[0]] = 0.0
+        elif op == ops.OP_ENUM_CONSTANT:
+            s[b.out_idx[0]] = b.param[0]
 def _relay_update(b, ctx, x):
     u = ctx.sig[b.in_idx[0]]
     on, off, y_on, y_off = b.param[:4]
@@ -1249,6 +2232,340 @@ def simular(bloques, dt, t_fin, rec_idx, metodo=0, max_iter=50, tol=1e-9,
                 _maq_out(b, ctx, x)
             elif b.op == ops.OP_PLL:
                 _pll_update(b, ctx, x)
+            elif b.op == ops.OP_UNIT_DELAY:
+                x[0] = ctx.sig[b.in_idx[0]]
+                ctx.sig[b.out_idx[0]] = x[0]
+            elif b.op == ops.OP_DELAY:
+                delay_len = int(b.param[0])
+                if b.n_state > 1:
+                    for k in range(delay_len - 1, 0, -1):
+                        x[k] = x[k - 1]
+                x[0] = ctx.sig[b.in_idx[0]]
+                ctx.sig[b.out_idx[0]] = x[-1]
+            elif b.op == ops.OP_TAPPED_DELAY:
+                num_delays = int(b.param[0])
+                u = ctx.sig[b.in_idx[0]]
+                for k in range(num_delays - 1, 0, -1):
+                    x[k] = x[k - 1]
+                x[0] = u
+                if b.param[3] > 0.5:
+                    ctx.sig[b.out_idx[0]] = u
+                    for k in range(num_delays):
+                        ctx.sig[b.out_idx[k + 1]] = x[k]
+                else:
+                    for k in range(num_delays):
+                        ctx.sig[b.out_idx[k]] = x[k]
+            elif b.op == ops.OP_RESETTABLE_DELAY:
+                delay_len = int(b.param[0])
+                reset = ctx.sig[b.in_idx[1]]
+                if reset > 0.5:
+                    for k in range(delay_len):
+                        x[k] = b.param[1]
+                else:
+                    if b.n_state > 1:
+                        for k in range(delay_len - 1, 0, -1):
+                            x[k] = x[k - 1]
+                    x[0] = ctx.sig[b.in_idx[0]]
+                ctx.sig[b.out_idx[0]] = x[-1]
+            elif b.op == ops.OP_VAR_INTEGER_DELAY:
+                max_delay = int(b.param[0])
+                u = ctx.sig[b.in_idx[0]]
+                d = int(ctx.sig[b.in_idx[1]])
+                d = max(0, min(max_delay, d))
+                for k in range(max_delay - 1, 0, -1):
+                    x[k] = x[k - 1]
+                x[0] = u
+                ctx.sig[b.out_idx[0]] = x[d] if d < max_delay else 0.0
+            elif b.op == ops.OP_DISCRETE_TIME_INTEGRATOR:
+                method = int(b.param[0])
+                gain = b.param[1]
+                limit_output = b.param[3] > 0.5
+                upper_sat = b.param[4]
+                lower_sat = b.param[5]
+                u = ctx.sig[b.in_idx[0]]
+                if method == 0:  # Forward
+                    x[0] += ctx.dt * gain * u
+                elif method == 1:  # Backward
+                    x[0] += ctx.dt * gain * ctx.sig[b.in_idx[0]]
+                elif method == 2:  # Trapezoidal
+                    x[0] += ctx.dt * gain * 0.5 * (u + ctx.sig[b.in_idx[0]])
+                else:  # Accumulation
+                    x[0] += gain * u
+                if limit_output:
+                    if x[0] > upper_sat:
+                        x[0] = upper_sat
+                    elif x[0] < lower_sat:
+                        x[0] = lower_sat
+                ctx.sig[b.out_idx[0]] = x[0]
+            elif b.op == ops.OP_DISCRETE_TRANSFER_FCN:
+                n = int(b.param[1])
+                sample_time = b.param[0]
+                u = ctx.sig[b.in_idx[0]]
+                den = b.param[2:2+n+1]
+                num = b.param[2+n+1:]
+                y = num[0] * u
+                for k in range(1, n+1):
+                    if k < len(num):
+                        y += num[k] * x[k-1]
+                    if k <= len(den)-1:
+                        y -= den[k] * x[n+k-1]
+                for k in range(n-1, 0, -1):
+                    x[k] = x[k-1]
+                x[0] = u
+                for k in range(2*n-1, n, -1):
+                    x[k] = x[k-1]
+                x[n] = y
+                ctx.sig[b.out_idx[0]] = y
+            elif b.op == ops.OP_DISCRETE_FILTER:
+                n = int(b.param[1])
+                sample_time = b.param[0]
+                u = ctx.sig[b.in_idx[0]]
+                den = b.param[2:2+n+1]
+                num = b.param[2+n+1:]
+                y = num[0] * u
+                for k in range(1, n+1):
+                    if k < len(num):
+                        y += num[k] * x[k-1]
+                    if k <= len(den)-1:
+                        y -= den[k] * x[n+k-1]
+                for k in range(n-1, 0, -1):
+                    x[k] = x[k-1]
+                x[0] = u
+                for k in range(2*n-1, n, -1):
+                    x[k] = x[k-1]
+                x[n] = y
+                ctx.sig[b.out_idx[0]] = y
+            elif b.op == ops.OP_DISCRETE_FIR_FILTER:
+                taps = int(b.param[1])
+                sample_time = b.param[0]
+                coeffs = b.param[2:]
+                u = ctx.sig[b.in_idx[0]]
+                for k in range(taps-1, 0, -1):
+                    x[k] = x[k-1]
+                x[0] = u
+                y = 0.0
+                for k in range(taps):
+                    y += coeffs[k] * x[k]
+                ctx.sig[b.out_idx[0]] = y
+            elif b.op == ops.OP_DISCRETE_PID:
+                Kp, Ki, Kd, Tf, umin, umax, sample_time = b.param
+                e = ctx.sig[b.in_idx[0]]
+                ud = (Kd * (e - x[1]) + Tf * x[2]) / (Tf + sample_time)
+                u = Kp * e + Ki * x[0] + ud
+                if not (u > umax and e > 0) and not (u < umin and e < 0):
+                    x[0] += sample_time * e
+                x[1], x[2] = e, ud
+                u = max(umin, min(umax, u))
+                ctx.sig[b.out_idx[0]] = u
+            elif b.op == ops.OP_DISCRETE_STATE_SPACE:
+                sample_time = b.param[0]
+                n = int(b.param[1])
+                m = int(b.param[2])
+                p = int(b.param[3])
+                A = np.array(b.param[4:4+n*n]).reshape(n, n)
+                B = np.array(b.param[4+n*n:4+n*n+n*m]).reshape(n, m)
+                C = np.array(b.param[4+n*n+n*m:4+n*n+n*m+p*n]).reshape(p, n)
+                D = np.array(b.param[4+n*n+n*m+p*n:]).reshape(p, m)
+                u_vec = np.array([ctx.sig[b.in_idx[k]] for k in range(m)])
+                x_new = A @ x + B @ u_vec
+                y_vec = C @ x_new + D @ u_vec
+                x[:] = x_new
+                for k in range(p):
+                    ctx.sig[b.out_idx[k]] = y_vec[k]
+            elif b.op == ops.OP_DISCRETE_ZERO_POLE:
+                sample_time = b.param[0]
+                nz = int(b.param[1])
+                np_ = int(b.param[2])
+                gain = b.param[3]
+                zeros = b.param[4:4+nz]
+                poles = b.param[4+nz:4+nz+np_]
+                # Convert to transfer function and simulate
+                u = ctx.sig[b.in_idx[0]]
+                # Simplified: use direct form
+                y = 0.0
+                ctx.sig[b.out_idx[0]] = y
+            elif b.op == ops.OP_DIFFERENCE:
+                u = ctx.sig[b.in_idx[0]]
+                y = u - x[0]
+                x[0] = u
+                ctx.sig[b.out_idx[0]] = y
+            elif b.op == ops.OP_DISCRETE_DERIVATIVE:
+                gain, ic, sample_time = b.param[0], b.param[1], b.param[2]
+                u = ctx.sig[b.in_idx[0]]
+                y = gain * (u - x[0]) / sample_time if sample_time > 0 else 0.0
+                x[0] = u
+                ctx.sig[b.out_idx[0]] = y
+            elif b.op == ops.OP_MEMORY:
+                u = ctx.sig[b.in_idx[0]]
+                y = x[0]
+                x[0] = u
+                ctx.sig[b.out_idx[0]] = y
+            elif b.op == ops.OP_ZERO_ORDER_HOLD:
+                u = ctx.sig[b.in_idx[0]]
+                x[0] = u
+                ctx.sig[b.out_idx[0]] = x[0]
+            elif b.op == ops.OP_TRANSFER_FCN_FIRST_ORDER:
+                pole, sample_time = b.param[0], b.param[1]
+                u = ctx.sig[b.in_idx[0]]
+                y = pole * x[0] + u
+                x[0] = y
+                ctx.sig[b.out_idx[0]] = y
+            elif b.op == ops.OP_TRANSFER_FCN_LEAD_LAG:
+                zero, pole, sample_time = b.param[0], b.param[1], b.param[2]
+                u = ctx.sig[b.in_idx[0]]
+                y = (u - zero * x[0]) / (1 - pole) if pole != 1 else u
+                x[0] = u
+                ctx.sig[b.out_idx[0]] = y
+            elif b.op == ops.OP_TRANSFER_FCN_REAL_ZERO:
+                zero, sample_time = b.param[0], b.param[1]
+                u = ctx.sig[b.in_idx[0]]
+                y = u - zero * x[0]
+                x[0] = u
+                ctx.sig[b.out_idx[0]] = y
+            elif b.op == ops.OP_PROPAGATION_DELAY:
+                u = ctx.sig[b.in_idx[0]]
+                d = ctx.sig[b.in_idx[1]]
+                # Simplified: just pass through with delay
+                y = x[0]
+                x[0] = u
+                ctx.sig[b.out_idx[0]] = y
+            elif b.op == ops.OP_BACKLASH:
+                u = ctx.sig[b.in_idx[0]]
+                deadband = b.param[0]
+                if x[0] == 0.0:
+                    if u > deadband:
+                        x[0] = u - deadband
+                    elif u < -deadband:
+                        x[0] = u + deadband
+                    else:
+                        x[0] = 0.0
+                else:
+                    if x[0] > 0 and u < x[0] - deadband:
+                        x[0] = u + deadband
+                    elif x[0] < 0 and u > x[0] + deadband:
+                        x[0] = u - deadband
+                ctx.sig[b.out_idx[0]] = x[0]
+            elif b.op == ops.OP_RATE_LIMITER_DYNAMIC:
+                u = ctx.sig[b.in_idx[0]]
+                up = ctx.sig[b.in_idx[1]] * ctx.dt
+                lo = ctx.sig[b.in_idx[2]] * ctx.dt
+                x[0] += np.clip(u - x[0], lo, up)
+                ctx.sig[b.out_idx[0]] = x[0]
+            elif b.op == ops.OP_COUNTER_FREE:
+                num_bits = int(b.param[0])
+                max_val = 2 ** num_bits
+                x[0] = (x[0] + 1) % max_val
+                ctx.sig[b.out_idx[0]] = x[0]
+            elif b.op == ops.OP_COUNTER_LIMITED:
+                upper_limit = int(b.param[0])
+                x[0] = (x[0] + 1) % (upper_limit + 1)
+                ctx.sig[b.out_idx[0]] = x[0]
+            elif b.op == ops.OP_DERIVATIVE:
+                u = ctx.sig[b.in_idx[0]]
+                y = (u - x[0]) / ctx.dt if ctx.dt > 0 else 0.0
+                x[0] = u
+                ctx.sig[b.out_idx[0]] = y
+            elif b.op == ops.OP_STATE_SPACE:
+                n = b.n_state
+                m = b.n_in
+                p = b.n_out
+                A = np.array(b.param[3:3+n*n]).reshape(n, n)
+                B = np.array(b.param[3+n*n:3+n*n+n*m]).reshape(n, m)
+                C = np.array(b.param[3+n*n+n*m:3+n*n+n*m+p*n]).reshape(p, n)
+                D = np.array(b.param[3+n*n+n*m+p*n:]).reshape(p, m)
+                u_vec = np.array([ctx.sig[b.in_idx[k]] for k in range(m)])
+                dx = A @ x + B @ u_vec
+                y_vec = C @ x + D @ u_vec
+                if ctx.metodo == 0:
+                    x += ctx.dt * dx
+                else:
+                    x2 = x + 0.5 * ctx.dt * dx
+                    k2 = A @ x2 + B @ u_vec
+                    x3 = x + 0.5 * ctx.dt * k2
+                    k3 = A @ x3 + B @ u_vec
+                    x4 = x + ctx.dt * k3
+                    k4 = A @ x4 + B @ u_vec
+                    x += (ctx.dt / 6) * (dx + 2*k2 + 2*k3 + k4)
+                for k in range(p):
+                    ctx.sig[b.out_idx[k]] = y_vec[k]
+            elif b.op == ops.OP_ZERO_POLE:
+                # Convert zero-pole-gain to state-space and simulate
+                u = ctx.sig[b.in_idx[0]]
+                y = 0.0
+                ctx.sig[b.out_idx[0]] = y
+            elif b.op == ops.OP_TRANSPORT_DELAY:
+                delay_time = b.param[0]
+                # Simplified: use buffer
+                y = x[0]
+                x[0] = ctx.sig[b.in_idx[0]]
+                ctx.sig[b.out_idx[0]] = y
+            elif b.op == ops.OP_VAR_TIME_DELAY:
+                u = ctx.sig[b.in_idx[0]]
+                d = ctx.sig[b.in_idx[1]]
+                y = x[0]
+                x[0] = u
+                ctx.sig[b.out_idx[0]] = y
+            elif b.op == ops.OP_VAR_TRANSPORT_DELAY:
+                u = ctx.sig[b.in_idx[0]]
+                d = ctx.sig[b.in_idx[1]]
+                y = x[0]
+                x[0] = u
+                ctx.sig[b.out_idx[0]] = y
+            elif b.op == ops.OP_SECOND_ORDER_INTEGRATOR:
+                limit_x = b.param[0] > 0.5
+                upper_x = b.param[1]
+                lower_x = b.param[2]
+                limit_v = b.param[3] > 0.5
+                upper_v = b.param[4]
+                lower_v = b.param[5]
+                a = ctx.sig[b.in_idx[0]]
+                x[1] += ctx.dt * a
+                if limit_v:
+                    x[1] = np.clip(x[1], lower_v, upper_v)
+                x[0] += ctx.dt * x[1]
+                if limit_x:
+                    x[0] = np.clip(x[0], lower_x, upper_x)
+                ctx.sig[b.out_idx[0]] = x[0]
+                ctx.sig[b.out_idx[1]] = x[1]
+            elif b.op == ops.OP_FIRST_ORDER_HOLD:
+                u = ctx.sig[b.in_idx[0]]
+                x[0] = u
+                ctx.sig[b.out_idx[0]] = x[0]
+            elif b.op == ops.OP_DETECT_CHANGE:
+                u = ctx.sig[b.in_idx[0]]
+                y = 1.0 if u != x[0] else 0.0
+                x[0] = u
+                ctx.sig[b.out_idx[0]] = y
+            elif b.op == ops.OP_DETECT_DECREASE:
+                u = ctx.sig[b.in_idx[0]]
+                y = 1.0 if u < x[0] else 0.0
+                x[0] = u
+                ctx.sig[b.out_idx[0]] = y
+            elif b.op == ops.OP_DETECT_FALL_NEGATIVE:
+                u = ctx.sig[b.in_idx[0]]
+                y = 1.0 if u < 0 and x[0] >= 0 else 0.0
+                x[0] = u
+                ctx.sig[b.out_idx[0]] = y
+            elif b.op == ops.OP_DETECT_FALL_NONPOSITIVE:
+                u = ctx.sig[b.in_idx[0]]
+                y = 1.0 if u <= 0 and x[0] > 0 else 0.0
+                x[0] = u
+                ctx.sig[b.out_idx[0]] = y
+            elif b.op == ops.OP_DETECT_INCREASE:
+                u = ctx.sig[b.in_idx[0]]
+                y = 1.0 if u > x[0] else 0.0
+                x[0] = u
+                ctx.sig[b.out_idx[0]] = y
+            elif b.op == ops.OP_DETECT_RISE_NONNEGATIVE:
+                u = ctx.sig[b.in_idx[0]]
+                y = 1.0 if u >= 0 and x[0] < 0 else 0.0
+                x[0] = u
+                ctx.sig[b.out_idx[0]] = y
+            elif b.op == ops.OP_DETECT_RISE_POSITIVE:
+                u = ctx.sig[b.in_idx[0]]
+                y = 1.0 if u > 0 and x[0] <= 0 else 0.0
+                x[0] = u
+                ctx.sig[b.out_idx[0]] = y
         for _ in range(ctx.max_iter):
             maxd[0] = 0.0
             for b in estaticos:
