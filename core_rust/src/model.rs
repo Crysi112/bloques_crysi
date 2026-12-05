@@ -1,6 +1,6 @@
 //! Model structure and simulation loop
 
-use crate::{Bloque, OpCode, SimError, SimResult};
+use crate::Bloque;
 use std::f64::consts::PI;
 
 /// Modelo - main simulation container

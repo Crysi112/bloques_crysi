@@ -7,26 +7,11 @@ license = "MIT"
 
 [lib]
 name = "bloques_crysi_core"
-crate-type = ["rlib", "cdylib"]
-
-[features]
-default = []
-python = ["pyo3", "numpy"]
+crate-type = ["rlib"]
 
 [dependencies]
-nalgebra = "0.33"
-thiserror = "2.0"
-serde = { version = "1.0", features = ["derive"] }
-serde_json = "1.0"
-
-[dependencies.pyo3]
-version = "0.23"
-features = ["extension-module", "abi3-py39"]
-optional = true
-
-[dependencies.numpy]
-version = "0.23"
-optional = true
+thiserror = { workspace = true }
+serde_json = { workspace = true }
 
 [profile.release]
 opt-level = 3

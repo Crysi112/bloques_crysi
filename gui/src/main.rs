@@ -29,6 +29,9 @@ use uuid::Uuid;
 use csv::Writer;
 use serialport;
 
+// Native simulation
+use bloques_crysi_core::{NativeSimulator, SimConfig, SimulationResult};
+
 mod hil_vm;
 pub use hil_vm::{compile_model, CompileResult, TunableParam, serialize_cmd_load, serialize_cmd_set_reg, serialize_cmd_ctrl, CTRL_STOP, CTRL_RUN, CTRL_RESET, CTRL_PWM_ENABLE, CTRL_PWM_DISABLE, CTRL_TRIGGER_TRANSIENT};
 
@@ -1354,7 +1357,7 @@ struct SimResult {
 // ============================================================ TRABAJO DE SIMULACIÓN
 
 struct SimJob {
-    rx: mpsc::Receiver<Result<String, String>>,
+    rx: mpsc::Receiver<Result<Arc<SimulationResult>, String>>,
     start: Instant,
 }
 
@@ -1694,60 +1697,47 @@ impl App {
             eprintln!("Validate error: {}", self.status);
             return;
         }
-        let dir = Self::gui_dir().join(".cache");
-        if let Err(e) = std::fs::create_dir_all(&dir) {
-            self.status = format!("Cache dir error: {e}");
-            return;
-        }
-        let model_file = dir.join("model_gui.json");
-        let result_file = dir.join("result.json");
-        // Evita leer un resultado de la ejecución anterior si ésta falla.
-        let _ = std::fs::remove_file(&result_file);
-        let txt = match serde_json::to_string(&self.model) {
+        
+        // Serialize model to JSON for native simulator
+        let model_json = match serde_json::to_string(&self.model) {
             Ok(t) => t,
             Err(e) => {
                 self.status = format!("Serialization error: {e}");
                 return;
             }
         };
-        if let Err(e) = std::fs::write(&model_file, txt) {
-            self.status = format!("Write error: {e}");
-            return;
-        }
-        let runner = Self::gui_dir().join("runner.py");
+        
+        // Configure native simulation
+        let config = SimConfig {
+            dt: self.model.dt,
+            t_final: self.model.t_final,
+            method: self.model.method as i32,
+            num_samples: Some(self.model.num_samples),
+            record_scopes: true,
+        };
+        
+        // Create native simulator
+        let simulator = match NativeSimulator::from_gui_model(&model_json, config) {
+            Ok(s) => s,
+            Err(e) => {
+                self.status = format!("Model build error: {e}");
+                return;
+            }
+        };
+        
+        // Run simulation in background thread
         let (tx, rx) = mpsc::channel();
+        let start = Instant::now();
+        let handle = simulator.run_async();
         std::thread::spawn(move || {
-            let out = ["py", "python"].iter().find_map(|exe| {
-                std::process::Command::new(exe)
-                    .arg(&runner)
-                    .arg(&model_file)
-                    .arg(&result_file)
-                    .output()
-                    .ok()
-            });
-            let msg = match out {
-                None => Err("Could not launch python (py or python)".into()),
-                Some(o) if !o.status.success() => {
-                    let err_json = std::fs::read_to_string(&result_file)
-                        .ok()
-                        .and_then(|t| serde_json::from_str::<serde_json::Value>(&t).ok())
-                        .and_then(|v| v.get("error").and_then(|e| e.as_str()).map(|s| s.to_string()));
-                    match err_json {
-                        Some(e) => Err(format!("Core error: {e}")),
-                        None => {
-                            let stderr = String::from_utf8_lossy(&o.stderr);
-                            let last = stderr.lines().last().unwrap_or("unknown error");
-                            Err(format!("Simulation failed: {last}"))
-                        }
-                    }
-                }
-                Some(_) => {
-                    std::fs::read_to_string(&result_file).map_err(|e| format!("Result read error: {e}"))
-                }
-            };
-            let _ = tx.send(msg);
+            let result = handle.join().unwrap_or_else(|_| Arc::new(SimulationResult {
+                time: vec![],
+                signals: std::collections::HashMap::new(),
+            }));
+            let _ = tx.send(Ok(result));
         });
-        self.sim_job = Some(SimJob { rx, start: Instant::now() });
+        
+        self.sim_job = Some(SimJob { rx, start });
         self.status = if warnings.is_empty() {
             "Simulating...".into()
         } else {
@@ -1758,31 +1748,30 @@ impl App {
     fn poll_sim(&mut self, ctx: &egui::Context) {
         let Some(job) = self.sim_job.take() else { return };
         match job.rx.try_recv() {
-            Ok(Ok(txt)) => match parse_result(&txt) {
-                Ok(res) => {
-                    self.status = format!(
-                        "Simulation OK: {} steps, {} signals (t_final = {} s, {:.1} s real).",
-                        res.t.len(),
-                        res.series.len(),
-                        self.model.t_final,
-                        job.start.elapsed().as_secs_f32()
-                    );
-                    self.sim_result = Some(res);
-                    // Mostrar automáticamente los osciloscopios del modelo.
-                    let scope_ids: Vec<Uuid> = self.model.blocks.iter()
-                        .filter(|b| b.block_type == BlockType::Scope)
-                        .map(|b| b.id)
-                        .collect();
-                    for id in scope_ids {
-                        self.open_scope(id);
-                        let names: HashSet<String> = self.scope_signal_names(id).into_iter().collect();
-                        if !names.is_empty() {
-                            self.scope_selected.insert(id, names);
-                        }
+            Ok(Ok(native_result)) => {
+                // Convert native SimulationResult to GUI SimResult
+                let res = self.convert_native_result(native_result);
+                self.status = format!(
+                    "Simulation OK: {} steps, {} signals (t_final = {} s, {:.1} s real).",
+                    res.t.len(),
+                    res.series.len(),
+                    self.model.t_final,
+                    job.start.elapsed().as_secs_f32()
+                );
+                self.sim_result = Some(res);
+                // Mostrar automáticamente los osciloscopios del modelo.
+                let scope_ids: Vec<Uuid> = self.model.blocks.iter()
+                    .filter(|b| b.block_type == BlockType::Scope)
+                    .map(|b| b.id)
+                    .collect();
+                for id in scope_ids {
+                    self.open_scope(id);
+                    let names: HashSet<String> = self.scope_signal_names(id).into_iter().collect();
+                    if !names.is_empty() {
+                        self.scope_selected.insert(id, names);
                     }
                 }
-                Err(e) => self.status = e,
-            },
+            }
             Ok(Err(e)) => self.status = e,
             Err(mpsc::TryRecvError::Empty) => {
                 self.status = format!("Simulating... ({:.1} s)", job.start.elapsed().as_secs_f32());
@@ -1792,6 +1781,20 @@ impl App {
             Err(mpsc::TryRecvError::Disconnected) => {
                 self.status = "Simulation process ended unexpectedly.".into();
             }
+        }
+    }
+
+    fn convert_native_result(&self, native: Arc<SimulationResult>) -> SimResult {
+        // Convert HashMap to Vec of tuples for GUI (clone since we have Arc)
+        let mut series: Vec<(String, Vec<f64>)> = native.signals
+            .iter()
+            .map(|(k, v)| (k.clone(), v.clone()))
+            .collect();
+        // Sort by name for consistent ordering
+        series.sort_by(|a, b| a.0.cmp(&b.0));
+        SimResult {
+            t: native.time.clone(),
+            series,
         }
     }
 
