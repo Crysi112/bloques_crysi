@@ -1,12 +1,12 @@
 //! Native Rust simulation API for direct GUI integration
 //!
 //! Provides high-performance simulation by combining:
-//! - Original proven physics engine (Modelo::sim_paso with MNA, algebraic solver, Euler/RK4)
 //! - Compiled graph for topological order, flat state arrays, fast scope lookup
 //! - Exact PWM event handling (no edge aliasing)
 //! - Direct memory access to results (Arc<SimulationResult>)
+//! - Adaptive solvers (RK45) with NaN/Inf detection
 
-use crate::{Bloque, Modelo, OpCode, CompiledGraph, SimError, SimResult};
+use crate::{Bloque, Modelo, OpCode, CompiledGraph, SimError, SimResult, solver::{integrate_euler, integrate_rk4, integrate_trapezoidal, integrate_rk45, check_finite, SolverConfig, IntegrationMethod}};
 use std::collections::HashMap;
 use std::sync::{Arc, atomic::{AtomicUsize, AtomicBool, Ordering}};
 use std::thread;
@@ -191,6 +191,8 @@ impl NativeSimulator {
             
             // Create block based on type
             let (op, n_in, n_out, n_state, param_vec) = Self::block_type_to_rust(block_type, &params)?;
+            
+            
             
             // Pre-allocate in_idx/out_idx with correct size to avoid index out of bounds
             let mut bloque = Bloque::new(
@@ -934,7 +936,7 @@ impl NativeSimulator {
         }
     }
 
-    /// Run simulation and return results
+    /// Run simulation and return results using compiled graph execution
     pub fn run(&mut self) -> Arc<SimulationResult> {
         let n_steps = (self.config.t_final / self.config.dt).ceil() as usize;
         let n_steps = n_steps.max(1);
@@ -947,23 +949,23 @@ impl NativeSimulator {
             .map(|_| Vec::with_capacity(record_steps))
             .collect();
         
-        // Initialize simulation (run Init phase on all blocks)
-        for bloque in &mut self.modelo.bloques {
-            bloque.init(&mut self.modelo.sig, self.modelo.t, self.modelo.dt);
+        // Initialize simulation (run Init phase on all blocks in exec_order)
+        for &idx in &self.graph.init_steps {
+            self.modelo.bloques[idx].init(&mut self.modelo.sig, self.modelo.t, self.modelo.dt);
         }
         
-        // Compute initial outputs (eval_estatico) so constant sources have correct values at t=0
-        for bloque in &mut self.modelo.bloques {
-            bloque.eval_estatico(&mut self.modelo.sig, self.modelo.t, self.modelo.dt);
+        // Compute initial outputs (StaticEval phase in exec_order)
+        for &idx in &self.graph.static_eval_steps {
+            self.modelo.bloques[idx].eval_estatico(&mut self.modelo.sig, self.modelo.t, self.modelo.dt);
         }
         
-        // Prepare integration buffers (must be called after all blocks are added)
+        // Prepare integration buffers
         self.modelo.prepare_integration_buffers();
         
         // Sync flat states to blocks initially
         self.sync_flat_to_blocks();
         
-        // Record initial state (t=0) - now with correct constant values
+        // Record initial state (t=0)
         if self.config.record_scopes {
             for (buf_idx, (_, sig_idx)) in self.scope_indices.iter().enumerate() {
                 if *sig_idx < self.modelo.sig.len() {
@@ -974,7 +976,19 @@ impl NativeSimulator {
             }
         }
         
-        // Main simulation loop - delegate to original Modelo::sim_paso for correct physics
+        // Solver config for adaptive methods
+        let solver_config = SolverConfig {
+            rel_tol: 1e-6,
+            abs_tol: 1e-9,
+            min_dt: 1e-12,
+            max_dt: self.config.dt,
+            init_dt: self.config.dt,
+        };
+        
+        // Main simulation loop using compiled graph
+        let method = IntegrationMethod::from(self.config.method as i32);
+        let mut dt = self.config.dt;
+        
         for step in 0..n_steps {
             if self.control.is_cancelled() {
                 break;
@@ -983,44 +997,73 @@ impl NativeSimulator {
             // Detect PWM events within this step for exact switching
             let pwm_events = if !self.graph.pwm_blocks.is_empty() {
                 let mut events = Vec::new();
-                crate::compiled_graph::detect_pwm_events(&self.modelo, &self.graph, self.modelo.t, self.config.dt, &mut events);
+                crate::compiled_graph::detect_pwm_events(&self.modelo, &self.graph, self.modelo.t, dt, &mut events);
                 events
             } else {
                 Vec::new()
             };
             
-            if pwm_events.is_empty() {
-                // No PWM events - single step using original physics engine
-                self.modelo.sim_paso();
-            } else {
-                // Sub-step for each PWM event (exact switching)
-                let mut t_sub = self.modelo.t;
-                let dt = self.config.dt;
-                
-                for event in pwm_events {
+            let mut step_successful = false;
+            let mut sub_dt = dt;
+            let mut t_sub = self.modelo.t;
+            let step_end_t = self.modelo.t + dt;
+            
+            // Handle PWM events with sub-stepping
+            if !pwm_events.is_empty() {
+                // Process events in order
+                for event in &pwm_events {
                     if event.switch_time > t_sub + 1e-12 {
-                        // Step to event
-                        let sub_dt = event.switch_time - t_sub;
+                        sub_dt = event.switch_time - t_sub;
                         self.modelo.dt = sub_dt;
                         self.modelo.t = t_sub;
-                        self.modelo.sim_paso();
+                        
+                        // Execute one step using compiled graph
+                        if let Err(_) = self.execute_step(&solver_config, method) {
+                            break;
+                        }
+                        step_successful = true;
+                        
                         t_sub = event.switch_time;
                     }
-                    // Apply PWM state change (block-specific, e.g., switch ws[0])
-                    self.apply_pwm_event(&event);
+                    // Apply PWM state change
+                    self.apply_pwm_event(event);
                 }
+                
                 // Final sub-step to end of dt
-                if t_sub < self.modelo.t + dt - 1e-12 {
-                    self.modelo.dt = self.modelo.t + dt - t_sub;
+                if t_sub < step_end_t - 1e-12 {
+                    sub_dt = step_end_t - t_sub;
+                    self.modelo.dt = sub_dt;
                     self.modelo.t = t_sub;
-                    self.modelo.sim_paso();
+                    if let Err(_) = self.execute_step(&solver_config, method) {
+                        break;
+                    }
+                    step_successful = true;
                 }
+                
                 // Restore dt and t
                 self.modelo.dt = dt;
-                self.modelo.t += dt;
+                self.modelo.t = step_end_t;
+            } else {
+                // No PWM events - single step
+                self.modelo.dt = dt;
+                self.modelo.t += dt;  // Advance time for this step
+                if let Err(_) = self.execute_step(&solver_config, method) {
+                    break;
+                }
+                step_successful = true;
             }
             
-            // Sync flat states after simulation step (for fast scope access)
+            if !step_successful {
+                return Arc::new(SimulationResult { time: vec![], signals: HashMap::new() });
+            }
+            
+            // Check for NaN/Inf after each step
+            if let Err(_) = check_finite(&self.modelo, "step") {
+                eprintln!("Simulation stopped: NaN/Inf detected at step {}, t={}", step, self.modelo.t);
+                break;
+            }
+            
+            // Sync flat states after simulation step
             self.sync_blocks_to_flat();
             
             self.control.increment();
@@ -1052,6 +1095,144 @@ impl NativeSimulator {
         }
         
         Arc::new(SimulationResult { time, signals })
+    }
+    
+    /// Execute one simulation step using compiled graph phases
+    fn execute_step(&mut self, solver_config: &SolverConfig, method: IntegrationMethod) -> SimResult<()> {
+        let dt = self.modelo.dt;
+        let t = self.modelo.t;
+        
+        // 1. Solve algebraic loops if any
+        if !self.graph.alg_blocks.is_empty() {
+            self.solve_algebraic_loops()?;
+        }
+        
+        // 2. StaticEval phase (in topological order)
+        for &idx in &self.graph.static_eval_steps {
+            self.modelo.bloques[idx].eval_estatico(&mut self.modelo.sig, t, dt);
+        }
+        
+        // 3. Update phase (discrete blocks)
+        for &idx in &self.graph.update_steps {
+            self.modelo.bloques[idx].update(&mut self.modelo.sig, t, dt);
+        }
+        
+        // 4. Deriv/Integration phase (continuous blocks)
+        if !self.graph.continuous_blocks.is_empty() {
+            // Collect flat states in continuous_blocks order (matches int_x layout)
+            // block_state_idx: (start_offset, n_state, block_index)
+            let mut state_idx = 0;
+            let mut block_state_idx = Vec::new();
+            for &idx in &self.graph.continuous_blocks {
+                let bloque = &self.modelo.bloques[idx];
+                self.modelo.int_x[state_idx..state_idx + bloque.n_state].copy_from_slice(&bloque.state);
+                block_state_idx.push((state_idx, bloque.n_state, idx));
+                state_idx += bloque.n_state;
+            }
+            
+            // Get mutable references
+            let bloques = &mut self.modelo.bloques;
+            let sig = &mut self.modelo.sig;
+            let int_x = &mut self.modelo.int_x;
+            let int_dx = &mut self.modelo.int_dx;
+            
+            match method {
+                IntegrationMethod::Euler => {
+                    integrate_euler(bloques, sig, t, dt, int_x, int_dx, &block_state_idx);
+                }
+                IntegrationMethod::RK4 => {
+                    integrate_rk4(bloques, sig, t, dt, int_x, &block_state_idx);
+                }
+                IntegrationMethod::Trapezoidal => {
+                    integrate_trapezoidal(bloques, sig, t, dt, int_x, &block_state_idx);
+                }
+                IntegrationMethod::RK45 => {
+                    // For fixed-step RK45, use adaptive internally but accept step
+                    let mut accepted = false;
+                    let mut local_dt = dt;
+                    while !accepted {
+                        let (ok, new_dt) = integrate_rk45(bloques, sig, t, local_dt, int_x, solver_config, &block_state_idx)?;
+                        if ok {
+                            accepted = true;
+                        } else {
+                            local_dt = new_dt;
+                        }
+                    }
+                }
+            }
+            
+            // Update block states from flat array
+            state_idx = 0;
+            for &idx in &self.graph.continuous_blocks {
+                let bloque = &mut self.modelo.bloques[idx];
+                bloque.state.copy_from_slice(&self.modelo.int_x[state_idx..state_idx + bloque.n_state]);
+                state_idx += bloque.n_state;
+            }
+        }
+        
+        // 5. Out phase (in exec_order)
+        for &idx in &self.graph.out_steps {
+            let bloque = &mut self.modelo.bloques[idx];
+            let state_copy = bloque.state.clone();
+            bloque.out(&mut self.modelo.sig, t, dt, &state_copy);
+        }
+        
+        Ok(())
+    }
+    
+    /// Solve algebraic loops using fixed-point iteration
+    fn solve_algebraic_loops(&mut self) -> SimResult<()> {
+        // Collect algebraic signal indices
+        let alg_signals: Vec<usize> = self.graph.alg_blocks.iter()
+            .flat_map(|&idx| {
+                self.modelo.bloques[idx].out_idx.iter()
+                    .filter_map(|&o| if o >= 0 { Some(o as usize) } else { None })
+                    .collect::<Vec<_>>()
+            })
+            .collect();
+        
+        if alg_signals.is_empty() {
+            return Ok(());
+        }
+        
+        let max_iter = self.modelo.max_iter;
+        let tol = self.modelo.tol;
+        let w_opt = self.modelo.w_opt;
+        
+        let mut x_old = vec![0.0; alg_signals.len()];
+        let mut x_new = vec![0.0; alg_signals.len()];
+        
+        // Initial guess
+        for (i, &sig_idx) in alg_signals.iter().enumerate() {
+            x_old[i] = self.modelo.sig[sig_idx];
+        }
+        
+        for _iter in 0..max_iter {
+            // Evaluate algebraic blocks in exec_order
+            for &idx in &self.graph.alg_blocks {
+                self.modelo.bloques[idx].eval_estatico(&mut self.modelo.sig, self.modelo.t, self.modelo.dt);
+            }
+            
+            // Check convergence
+            let mut max_diff = 0.0;
+            for (i, &sig_idx) in alg_signals.iter().enumerate() {
+                x_new[i] = self.modelo.sig[sig_idx];
+                let diff = (x_new[i] - x_old[i]).abs();
+                if diff > max_diff { max_diff = diff; }
+            }
+            
+            if max_diff < tol {
+                return Ok(());
+            }
+            
+            // Relaxation
+            for (i, &sig_idx) in alg_signals.iter().enumerate() {
+                self.modelo.sig[sig_idx] = x_old[i] + w_opt * (x_new[i] - x_old[i]);
+                x_old[i] = self.modelo.sig[sig_idx];
+            }
+        }
+        
+        Err(SimError::ConvergenceFailed)
     }
     
     /// Sync flat state array to block states (for cache efficiency in scope recording)

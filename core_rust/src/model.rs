@@ -16,15 +16,15 @@ pub struct Modelo {
     pub t_fin: f64,
     pub dt: f64,
     pub error_flag: i32,
-    // Pre-allocated integration buffers
-    int_x: Vec<f64>,
-    int_dx: Vec<f64>,
-    int_block_state_idx: Vec<(usize, usize)>,
-    int_k1: Vec<f64>,
-    int_k2: Vec<f64>,
-    int_k3: Vec<f64>,
-    int_k4: Vec<f64>,
-    int_xtmp: Vec<f64>,
+    // Pre-allocated integration buffers (public for external solver access)
+    pub int_x: Vec<f64>,
+    pub int_dx: Vec<f64>,
+    pub int_block_state_idx: Vec<(usize, usize)>,
+    pub int_k1: Vec<f64>,
+    pub int_k2: Vec<f64>,
+    pub int_k3: Vec<f64>,
+    pub int_k4: Vec<f64>,
+    pub int_xtmp: Vec<f64>,
 }
 
 impl Modelo {

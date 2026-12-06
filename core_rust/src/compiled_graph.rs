@@ -16,6 +16,17 @@ pub enum ExecPhase {
     Out,
 }
 
+/// Result of topological sort
+#[derive(Debug, Clone)]
+pub struct TopoResult {
+    /// Blocks in topological execution order (respecting direct feedthrough)
+    pub exec_order: Vec<usize>,
+    /// Signal indices that form algebraic loops (need iterative solving)
+    pub algebraic_signals: Vec<usize>,
+    /// Whether a cycle was detected (pure algebraic loop without memory)
+    pub has_algebraic_loop: bool,
+}
+
 /// Execution step for a single block in a specific phase
 #[derive(Debug, Clone)]
 pub struct ExecStep {
@@ -56,74 +67,18 @@ pub struct CompiledGraph {
 }
 
 impl CompiledGraph {
-    /// Build compiled graph from model
+    /// Build compiled graph from model with proper direct feedthrough handling
     pub fn from_model(modelo: &mut crate::Modelo) -> SimResult<Self> {
         let n_blocks = modelo.bloques.len();
         if n_blocks == 0 {
             return Err(SimError::InvalidParameter("No blocks in model".into()));
         }
 
-        // Build signal dependency graph
-        let mut dep_graph = vec![Vec::new(); n_blocks];
-        let mut signal_to_producer = HashMap::new();
-        let mut block_signal_ranges = Vec::with_capacity(n_blocks);
-
-        // First, collect all signal indices and build producer map
-        for (idx, bloque) in modelo.bloques.iter().enumerate() {
-            let mut in_sigs = Vec::new();
-            let mut out_sigs = Vec::new();
-            
-            for &sig_idx in &bloque.in_idx {
-                if sig_idx >= 0 {
-                    in_sigs.push(sig_idx as usize);
-                }
-            }
-            for &sig_idx in &bloque.out_idx {
-                if sig_idx >= 0 {
-                    out_sigs.push(sig_idx as usize);
-                    signal_to_producer.insert(sig_idx as usize, idx);
-                }
-            }
-            block_signal_ranges.push((in_sigs, out_sigs));
-        }
-
-        // Build dependency edges: consumer depends on producer
-        for (consumer_idx, (in_sigs, _)) in block_signal_ranges.iter().enumerate() {
-            for &sig in in_sigs {
-                if let Some(&producer_idx) = signal_to_producer.get(&sig) {
-                    if producer_idx != consumer_idx {
-                        dep_graph[consumer_idx].push(producer_idx);
-                    }
-                }
-            }
-        }
-
-        // Topological sort (Kahn's algorithm)
-        let mut in_degree = vec![0; n_blocks];
-        for deps in &dep_graph {
-            for &dep in deps {
-                in_degree[dep] += 1;
-            }
-        }
-
-        let mut queue: Vec<usize> = (0..n_blocks).filter(|&i| in_degree[i] == 0).collect();
-        let mut exec_order = Vec::with_capacity(n_blocks);
-
-        while let Some(node) = queue.pop() {
-            exec_order.push(node);
-            for &dep in &dep_graph[node] {
-                in_degree[dep] -= 1;
-                if in_degree[dep] == 0 {
-                    queue.push(dep);
-                }
-            }
-        }
-
-        if exec_order.len() != n_blocks {
-            // Cycle detected - algebraic loop or feedback
-            // Fall back to original order for now
-            exec_order = (0..n_blocks).collect();
-        }
+        // Build signal dependency graph considering direct feedthrough
+        let topo_result = Self::build_topo_order(modelo);
+        
+        let exec_order = topo_result.exec_order;
+        let algebraic_signals = topo_result.algebraic_signals;
 
         // Categorize blocks by phase requirements
         let mut continuous_blocks = Vec::new();
@@ -144,7 +99,7 @@ impl CompiledGraph {
             }
             
             // Check if block needs discrete update (has ts > 0 or is discrete type)
-            if bloque.ts > 0.0 || matches!(bloque.op, OpCode::PulsoRect | OpCode::PWM | OpCode::PWMSPWM | OpCode::PWMSVPWM | OpCode::PotBuck | OpCode::PotBoost | OpCode::PotBuckBoost) {
+            if bloque.ts > 0.0 || matches!(bloque.op, OpCode::PulsoRect | OpCode::PWM | OpCode::PWMSPWM | OpCode::PWMSVPWM | OpCode::PotBuck | OpCode::PotBoost | OpCode::PotBuckBoost | OpCode::PID | OpCode::DiscretePID) {
                 discrete_blocks.push(idx);
             }
 
@@ -153,14 +108,33 @@ impl CompiledGraph {
                 pwm_blocks.push(idx);
             }
 
-            // Algebraic blocks
-            if modelo.alg_list.contains(&(idx)) {
+            // Algebraic blocks (from detected algebraic loops)
+            if algebraic_signals.iter().any(|&sig| bloque.out_idx.iter().any(|&o| o >= 0 && o as usize == sig)) {
                 alg_blocks.push(idx);
             }
         }
 
         let n_signals = modelo.sig.len();
         let n_states = state_counter;
+
+        // Build block_signal_ranges
+        let mut block_signal_ranges = Vec::with_capacity(n_blocks);
+        for bloque in &modelo.bloques {
+            let mut in_sigs = Vec::new();
+            let mut out_sigs = Vec::new();
+            
+            for &sig_idx in &bloque.in_idx {
+                if sig_idx >= 0 {
+                    in_sigs.push(sig_idx as usize);
+                }
+            }
+            for &sig_idx in &bloque.out_idx {
+                if sig_idx >= 0 {
+                    out_sigs.push(sig_idx as usize);
+                }
+            }
+            block_signal_ranges.push((in_sigs, out_sigs));
+        }
 
         // Build flat execution steps ordered by phase
         // Phase order: Init -> StaticEval -> Deriv -> Update -> Out
@@ -173,7 +147,7 @@ impl CompiledGraph {
             init_steps.push(idx);
         }
         
-        // StaticEval phase
+        // StaticEval phase (exec_order respects feedthrough)
         let mut static_eval_steps = Vec::new();
         for &idx in &exec_order {
             exec_steps.push(ExecStep { block_idx: idx, phase: ExecPhase::StaticEval });
@@ -194,7 +168,7 @@ impl CompiledGraph {
             update_steps.push(idx);
         }
         
-        // Out phase
+        // Out phase (exec_order)
         let mut out_steps = Vec::new();
         for &idx in &exec_order {
             exec_steps.push(ExecStep { block_idx: idx, phase: ExecPhase::Out });
@@ -219,6 +193,100 @@ impl CompiledGraph {
             alg_blocks,
             block_signal_ranges,
         })
+    }
+
+    /// Build topological order considering direct feedthrough
+    /// Returns exec_order and detected algebraic signals
+    fn build_topo_order(modelo: &mut crate::Modelo) -> TopoResult {
+        let n_blocks = modelo.bloques.len();
+        
+        // Build signal-to-producer map
+        let mut signal_to_producer = HashMap::new();
+        for (idx, bloque) in modelo.bloques.iter().enumerate() {
+            for &sig_idx in &bloque.out_idx {
+                if sig_idx >= 0 {
+                    signal_to_producer.insert(sig_idx as usize, idx);
+                }
+            }
+        }
+
+        // Build dependency graph: only for blocks WITH direct feedthrough
+        // Blocks without direct feedthrough (integrators, delays) BREAK the dependency chain
+        let mut dep_graph = vec![Vec::new(); n_blocks];
+        let mut in_degree = vec![0; n_blocks];
+
+        for (consumer_idx, bloque) in modelo.bloques.iter().enumerate() {
+            // Only add dependencies if consumer has direct feedthrough
+            // (its output depends on its input in the same time step)
+            if !bloque.has_direct_feedthrough() {
+                continue;
+            }
+            
+            for &sig_idx in &bloque.in_idx {
+                if sig_idx < 0 { continue; }
+                if let Some(&producer_idx) = signal_to_producer.get(&(sig_idx as usize)) {
+                    if producer_idx != consumer_idx {
+                        // Only add edge if producer ALSO has direct feedthrough
+                        // (if producer is an integrator, it breaks the algebraic chain)
+                        let producer_block = &modelo.bloques[producer_idx];
+                        if producer_block.has_direct_feedthrough() {
+                            dep_graph[consumer_idx].push(producer_idx);
+                            in_degree[producer_idx] += 1;
+                        }
+                    }
+                }
+            }
+        }
+
+        // Kahn's algorithm
+        let mut queue: Vec<usize> = (0..n_blocks).filter(|&i| in_degree[i] == 0).collect();
+        let mut exec_order = Vec::with_capacity(n_blocks);
+
+        while let Some(node) = queue.pop() {
+            exec_order.push(node);
+            for &dep in &dep_graph[node] {
+                in_degree[dep] -= 1;
+                if in_degree[dep] == 0 {
+                    queue.push(dep);
+                }
+            }
+        }
+
+        // Detect algebraic loops: nodes not in exec_order that form cycles through feedthrough blocks
+        let mut has_algebraic_loop = false;
+        let mut algebraic_signals = Vec::new();
+        
+        if exec_order.len() != n_blocks {
+            // There are cycles in the feedthrough subgraph
+            has_algebraic_loop = true;
+            
+            // Find which blocks are in the cycle (those not in exec_order)
+            let mut in_exec = vec![false; n_blocks];
+            for &idx in &exec_order {
+                in_exec[idx] = true;
+            }
+            
+            // Collect output signals of blocks in the algebraic loop
+            for (idx, bloque) in modelo.bloques.iter().enumerate() {
+                if !in_exec[idx] && bloque.has_direct_feedthrough() {
+                    for &sig_idx in &bloque.out_idx {
+                        if sig_idx >= 0 {
+                            algebraic_signals.push(sig_idx as usize);
+                        }
+                    }
+                }
+            }
+            
+            // Fallback: use original order for remaining blocks
+            let mut remaining: Vec<usize> = (0..n_blocks).filter(|&i| !in_exec[i]).collect();
+            exec_order.append(&mut remaining);
+        }
+
+        TopoResult {
+            exec_order,
+            algebraic_signals,
+            has_algebraic_loop,
+        }
     }
 
     /// Get flat state array slice for a block

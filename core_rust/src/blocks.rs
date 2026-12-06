@@ -63,6 +63,120 @@ impl Bloque {
         }
     }
 
+    /// Returns true if this block has direct feedthrough (output depends directly on input in the same time step)
+    /// Blocks WITH direct feedthrough: Gain, Sum, Product, Math, Switch, Comparators, etc.
+    /// Blocks WITHOUT direct feedthrough: Integrator, SecondOrderIntegrator, UnitDelay, Memory, TransferFcn (proper), PID (stateful), etc.
+    pub fn has_direct_feedthrough(&self) -> bool {
+        match self.op {
+            // Sources - no inputs, so no feedthrough concept
+            OpCode::SrcConst | OpCode::SrcStep | OpCode::SrcRamp | OpCode::SrcSin | OpCode::SrcTrif
+            | OpCode::SignalGenerator | OpCode::ChirpSignal | OpCode::RandomNumber | OpCode::UniformRandomNumber
+            | OpCode::Clock | OpCode::DigitalClock | OpCode::CounterFreeRunning | OpCode::CounterLimited
+            | OpCode::RepeatingSequence | OpCode::RepeatingSequenceInterpolated | OpCode::RepeatingSequenceStair
+            | OpCode::Ground | OpCode::EnumeratedConstant | OpCode::WaveformGenerator | OpCode::FromFile
+            | OpCode::FromWorkspace => false,
+
+            // Continuous - no direct feedthrough (state-based)
+            OpCode::Integrador | OpCode::SecondOrderIntegrator | OpCode::TF | OpCode::StateSpace
+            | OpCode::DescriptorStateSpace | OpCode::ZeroPole | OpCode::TransportDelay
+            | OpCode::VariableTimeDelay | OpCode::VariableTransportDelay | OpCode::Derivative
+            | OpCode::FirstOrderHold => false,
+
+            // Discrete - no direct feedthrough (state-based)
+            OpCode::UnitDelay | OpCode::Delay | OpCode::TappedDelay | OpCode::ResettableDelay
+            | OpCode::VariableIntegerDelay | OpCode::DiscreteTimeIntegrator | OpCode::DiscreteTransferFcn
+            | OpCode::DiscreteFilter | OpCode::DiscreteFIRFilter | OpCode::DiscretePID
+            | OpCode::DiscreteStateSpace | OpCode::DiscreteZeroPole | OpCode::Difference
+            | OpCode::DiscreteDerivative | OpCode::Memory | OpCode::ZeroOrderHold | OpCode::FirstOrderHold
+            | OpCode::TransferFcnFirstOrder | OpCode::TransferFcnLeadLag | OpCode::TransferFcnRealZero
+            | OpCode::PropagationDelay => false,
+
+            // Machines - state-based
+            OpCode::MaqInduccion | OpCode::MaqSincrona | OpCode::MaqPmac | OpCode::MaqCC
+            | OpCode::MaqDCPM | OpCode::EjeMecanico | OpCode::EjeFlexible | OpCode::Engranaje => false,
+
+            // Power electronics - state-based (switching handled in Update)
+            OpCode::PotBuck | OpCode::PotBoost | OpCode::PotBuckBoost | OpCode::PotRect3F
+            | OpCode::PotInv3F | OpCode::PotInv1F | OpCode::Transformador => false,
+
+            // Passive components - state-based
+            OpCode::Resistencia | OpCode::Inductor | OpCode::Capacitor => false,
+
+            // Control - some have feedthrough
+            OpCode::PID => false,  // Has internal state (integral, deriv)
+
+            // Direct feedthrough blocks (output = f(input) without internal state delay)
+            OpCode::Gain | OpCode::Sum | OpCode::Multiplicador | OpCode::Divide | OpCode::Abs
+            | OpCode::MathFunction | OpCode::TrigonometricFunction | OpCode::RoundingFunction | OpCode::Sqrt
+            | OpCode::MinMax | OpCode::MinMaxRunning | OpCode::Polynomial | OpCode::DotProduct | OpCode::MatrixMultiply
+            | OpCode::CrossProduct | OpCode::HermitianTranspose | OpCode::Transpose
+            | OpCode::MatrixConcatenate | OpCode::VectorConcatenate | OpCode::MatrixSum
+            | OpCode::Reshape | OpCode::Squeeze | OpCode::PermuteDimensions
+            | OpCode::ProductOfElements | OpCode::WeightedSampleTimeMath => true,
+
+            // Switching/logic - direct feedthrough
+            OpCode::Switch | OpCode::MultiportSwitch | OpCode::Merge | OpCode::Selector
+            | OpCode::Relacional | OpCode::Logico | OpCode::BitwiseOperator
+            | OpCode::ExtractBits | OpCode::BitSet | OpCode::BitClear
+            | OpCode::ShiftArithmetic | OpCode::CombinatorialLogic | OpCode::CompareToConstant
+            | OpCode::CompareToZero | OpCode::DetectChange | OpCode::DetectIncrease | OpCode::DetectDecrease => true,
+
+            // Signal routing - direct feedthrough
+            OpCode::Mux | OpCode::Demux | OpCode::BusCreator | OpCode::BusSelector
+            | OpCode::BusAssignment | OpCode::SignalConversion | OpCode::SignalSpecification
+            | OpCode::IndexVector => true,
+
+            // Clarke/Park transforms - direct feedthrough
+            OpCode::Clarke | OpCode::InvClarke | OpCode::Park | OpCode::InvPark | OpCode::QD => true,
+
+            // Protection relays - typically direct feedthrough (comparison)
+            OpCode::Rele50 | OpCode::Rele51 | OpCode::Rele46 | OpCode::Rele27 | OpCode::Rele59
+            | OpCode::Rele81 | OpCode::Rele24 | OpCode::Rele49 | OpCode::Rele86
+            | OpCode::Disyuntor52 => true,
+
+            // Measurements - direct feedthrough
+            OpCode::MedidorPotencia => true,
+
+            // Lookup tables - direct feedthrough
+            OpCode::LUT1D | OpCode::LUT2D | OpCode::LUT3D
+            | OpCode::DirectLookupTable | OpCode::InterpolationUsingPrelookup
+            | OpCode::LookupTableDynamic | OpCode::Prelookup | OpCode::SineLookup => true,
+
+            // Sinks - no output feedthrough
+            OpCode::ToWorkspace | OpCode::ToFile | OpCode::Outport | OpCode::Terminator
+            | OpCode::StopSimulation | OpCode::Record => false,
+
+            // User-defined - assume feedthrough
+            OpCode::MATLABFunction | OpCode::CFunction | OpCode::SFunction
+            | OpCode::SimulinkFunction | OpCode::InterpretedMATLABFunction | OpCode::CCaller
+            | OpCode::Level2SFunction => true,
+
+            // Signal attributes - feedthrough
+            OpCode::DataTypeConversion | OpCode::DataTypeConversionInherited
+            | OpCode::DataTypeDuplicate | OpCode::DataTypePropagation
+            | OpCode::DataTypeScalingStrip | OpCode::RateTransition => true,
+
+            // Messages & Events - feedthrough
+            OpCode::Send | OpCode::Receive | OpCode::Queue | OpCode::MessageTriggeredSubsystem
+            | OpCode::EventBasedSubsystem => true,
+
+            // PWM - no direct feedthrough (switching in Update)
+            OpCode::PWM | OpCode::PWM1F | OpCode::PWMSPWM | OpCode::PWMSVPWM | OpCode::VariablePulseGenerator => false,
+
+            // Goto/From - handled specially
+            OpCode::Goto | OpCode::From | OpCode::GotoTagVisibility => false,
+
+            // Matrix ops - feedthrough
+            OpCode::IdentityMatrix => true,
+
+            // Variants
+            OpCode::VariantSource | OpCode::VariantSink => true,
+
+            // Other/Unknown - conservative: assume feedthrough
+            _ => true,
+        }
+    }
+
     /// Get input signal
     pub fn get_input(&self, sig: &[f64], idx: usize) -> f64 {
         if idx < self.n_in && self.in_idx[idx] >= 0 {
@@ -1969,6 +2083,16 @@ impl Bloque {
             OpCode::Queue => { /* handled by model */ }
             OpCode::MessageTriggeredSubsystem => { /* handled by model */ }
             OpCode::EventBasedSubsystem => { /* handled by model */ }
+            OpCode::TransportDelay => {
+                // TransportDelay output is handled in out phase using circular buffer
+                // eval_estatico does nothing for TransportDelay
+            }
+            OpCode::VariableTimeDelay => {
+                // Variable time delay output handled in out phase
+            }
+            OpCode::VariableTransportDelay => {
+                // Variable transport delay output handled in out phase
+            }
             _ => {}
         }
     }
@@ -2427,13 +2551,64 @@ impl Bloque {
                 // Zero-pole output
             }
             OpCode::TransportDelay => {
-                // Transport delay output
+                // TransportDelay output: interpolate from circular buffer
+                let delay = if self.n_param > 0 { self.param[0] } else { 0.0 };
+                let buffer_size = self.state.len().saturating_sub(1);
+                if buffer_size > 0 && self.n_in > 0 && self.n_out > 0 {
+                    let head = self.state[0] as usize;
+                    let delay_steps = (delay / dt).max(0.0);
+                    let int_delay = delay_steps.floor() as usize;
+                    let frac = delay_steps - int_delay as f64;
+                    
+                    let idx1 = (head + buffer_size - int_delay.min(buffer_size)) % buffer_size;
+                    let idx2 = (head + buffer_size - (int_delay + 1).min(buffer_size)) % buffer_size;
+                    
+                    let val1 = self.state[idx1 + 1];
+                    let val2 = self.state[idx2 + 1];
+                    let out = val1 + frac * (val2 - val1);
+                    
+                    self.set_output(sig, 0, out);
+                }
             }
             OpCode::VariableTimeDelay => {
                 // Variable time delay output
+                let delay = if self.n_in > 1 { self.get_input(sig, 1).max(0.0) } else { 0.0 };
+                let buffer_size = self.state.len().saturating_sub(1);
+                if buffer_size > 0 && self.n_in > 0 && self.n_out > 0 {
+                    let head = self.state[0] as usize;
+                    let delay_steps = (delay / dt).max(0.0);
+                    let int_delay = delay_steps.floor() as usize;
+                    let frac = delay_steps - int_delay as f64;
+                    
+                    let idx1 = (head + buffer_size - int_delay.min(buffer_size)) % buffer_size;
+                    let idx2 = (head + buffer_size - (int_delay + 1).min(buffer_size)) % buffer_size;
+                    
+                    let val1 = self.state[idx1 + 1];
+                    let val2 = self.state[idx2 + 1];
+                    let out = val1 + frac * (val2 - val1);
+                    
+                    self.set_output(sig, 0, out);
+                }
             }
             OpCode::VariableTransportDelay => {
-                // Variable transport delay output
+                // Variable transport delay output (same as VariableTimeDelay)
+                let delay = if self.n_in > 1 { self.get_input(sig, 1).max(0.0) } else { 0.0 };
+                let buffer_size = self.state.len().saturating_sub(1);
+                if buffer_size > 0 && self.n_in > 0 && self.n_out > 0 {
+                    let head = self.state[0] as usize;
+                    let delay_steps = (delay / dt).max(0.0);
+                    let int_delay = delay_steps.floor() as usize;
+                    let frac = delay_steps - int_delay as f64;
+                    
+                    let idx1 = (head + buffer_size - int_delay.min(buffer_size)) % buffer_size;
+                    let idx2 = (head + buffer_size - (int_delay + 1).min(buffer_size)) % buffer_size;
+                    
+                    let val1 = self.state[idx1 + 1];
+                    let val2 = self.state[idx2 + 1];
+                    let out = val1 + frac * (val2 - val1);
+                    
+                    self.set_output(sig, 0, out);
+                }
             }
             OpCode::Derivative => {
                 if x.len() > 0 && self.n_out > 0 {
@@ -3111,6 +3286,52 @@ impl Bloque {
             // Messages & Events
             OpCode::Send | OpCode::Receive | OpCode::Queue |
             OpCode::MessageTriggeredSubsystem | OpCode::EventBasedSubsystem => {}
+            OpCode::TransportDelay => {
+                // TransportDelay: circular buffer with linear interpolation
+                let delay = if self.n_param > 0 { self.param[0] } else { 0.0 };
+                let buffer_size = ((delay / dt).ceil() as usize).max(1);
+                if self.state.is_empty() || self.state.len() != buffer_size + 1 {
+                    // state[0] = head index, state[1..] = buffer
+                    self.state = vec![0.0; buffer_size + 1];
+                }
+                if self.n_in > 0 {
+                    let u = self.get_input(sig, 0);
+                    let head = self.state[0] as usize;
+                    let next_head = (head + 1) % buffer_size;
+                    self.state[next_head + 1] = u;
+                    self.state[0] = next_head as f64;
+                }
+            }
+            OpCode::VariableTimeDelay => {
+                // Variable time delay: buffer with variable delay time
+                let delay = if self.n_in > 1 { self.get_input(sig, 1).max(0.0) } else { 0.0 };
+                let buffer_size = 1000; // Fixed max buffer
+                if self.state.is_empty() || self.state.len() != buffer_size + 1 {
+                    self.state = vec![0.0; buffer_size + 1];
+                }
+                if self.n_in > 0 {
+                    let u = self.get_input(sig, 0);
+                    let head = self.state[0] as usize;
+                    let next_head = (head + 1) % buffer_size;
+                    self.state[next_head + 1] = u;
+                    self.state[0] = next_head as f64;
+                }
+            }
+            OpCode::VariableTransportDelay => {
+                // Variable transport delay (same as VariableTimeDelay)
+                let delay = if self.n_in > 1 { self.get_input(sig, 1).max(0.0) } else { 0.0 };
+                let buffer_size = 1000;
+                if self.state.is_empty() || self.state.len() != buffer_size + 1 {
+                    self.state = vec![0.0; buffer_size + 1];
+                }
+                if self.n_in > 0 {
+                    let u = self.get_input(sig, 0);
+                    let head = self.state[0] as usize;
+                    let next_head = (head + 1) % buffer_size;
+                    self.state[next_head + 1] = u;
+                    self.state[0] = next_head as f64;
+                }
+            }
             _ => {}
         }
     }
