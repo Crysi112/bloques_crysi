@@ -1,7 +1,7 @@
 ---
 description: Implementa cambios mínimos y ejecuta pruebas.
 mode: subagent
-model: nim/nvidia/nemotron-3-ultra-550b-a55b
+model: auto/auto-cascade
 permissions:
   - action: edit
     resource: "*"

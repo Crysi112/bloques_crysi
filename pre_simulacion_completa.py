@@ -13,8 +13,8 @@ import numpy as np
 ROOT = pathlib.Path(__file__).resolve().parent
 sys.path.insert(0, str(ROOT / "src"))
 
+from bloques_crysi.modelo import Modelo
 from bloques_crysi import (
-    Modelo,
     FuenteTrifasica,
     MaquinaInduccion,
     EjeMecanico,
@@ -32,7 +32,7 @@ def main():
     
     print(f"Pre-simulación completa: dt={dt}, metodo={metodo}, t_final={t_final}s")
     
-    m = Modelo(dt=dt, metodo=metodo)
+    m = Modelo(dt=dt, metodo=metodo, max_iter=50, tol=1e-9, w_opt=1.0)
     
     # Bloques del modelo completo
     fuente = FuenteTrifasica("red_ac", 169.83, 60.0, 0.0, 0.0)  # t_ramp=0
@@ -54,6 +54,9 @@ def main():
     m.add(boost)
     m.add(bateria)
     m.add(medidor)
+    
+    # Duty constante para pre-simulación (valor medio)
+    duty_fijo = m.add(FuenteConstante("duty_fijo", 0.5))
     
     # Conexiones (basadas en modelo_mija_cd.json)
     # Fuente -> Medidor (3 fases)
@@ -85,12 +88,12 @@ def main():
     m.conectar(tl_cero.salida, eje.entrada[2])  # T_L -> entrada 2
     
     # PMDC -> Boost
-    m.conectar(pmdc.salida[5], boost.entrada[0])  # V_t -> entrada 0
-    m.conectar(boost.salida[0], pmdc.entrada[0])  # I_dc -> entrada 0 (corriente de armadura)
+    m.conectar(pmdc.salida[5], boost.entrada[0])  # V_t -> Vin
+    m.conectar(duty_fijo.salida, boost.d)  # duty -> boost.d
+    m.conectar(boost.salida[0], pmdc.entrada[0])  # Vout -> V_a (armadura)
     
     # Boost -> Bateria
-    m.conectar(boost.salida[1], bateria.entrada[0])  # I_dc -> entrada 0
-    m.conectar(bateria.salida[0], pmdc.campo[0])  # V_t -> campo (wait, this might be wrong)
+    m.conectar(boost.salida[1], bateria.entrada[0])  # I_L -> I_load
     
     # Actually, let me check the connections more carefully from the JSON
     # The JSON shows:

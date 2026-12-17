@@ -1,7 +1,7 @@
 ---
 description: Audita git diff buscando bugs lógicos o regresiones.
 mode: subagent
-model: nim/nvidia/nemotron-3-ultra-550b-a55b
+model: auto/auto-cascade
 permissions:
   - action: edit
     resource: "*"

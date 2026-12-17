@@ -1,0 +1,33 @@
+[build-system]
+requires = ["maturin>=1.6,<2.0"]
+build-backend = "maturin"
+
+[project]
+name = "bloques_crysi"
+version = "0.3.0"
+description = "Librería de bloques estilo Simulink con núcleo Rust para modelar sistemas y máquinas eléctricas"
+readme = "README.md"
+license = { text = "MIT" }
+authors = [{ name = "Laboratorio CRYSI" }]
+requires-python = ">=3.9"
+dependencies = [
+    "numpy",
+    "scipy",
+]
+
+[project.optional-dependencies]
+test = ["pytest"]
+red-pandapower = ["pandapower>=2.14"]
+red-opendss = ["opendssdirect.py>=0.9"]
+
+[project.urls]
+"Homepage" = "https://github.com/Crysi112/bloques_crysi"
+"Bug Reports" = "https://github.com/Crysi112/bloques_crysi/issues"
+
+[tool.maturin]
+ffi = false
+module-name = "bloques_crysi._core"
+python-source = "src"
+
+[tool.setuptools.packages.find]
+where = ["src"]

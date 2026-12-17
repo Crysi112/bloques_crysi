@@ -12,8 +12,8 @@ import numpy as np
 ROOT = pathlib.Path(__file__).resolve().parent
 sys.path.insert(0, str(ROOT / "src"))
 
+from bloques_crysi.modelo import Modelo
 from bloques_crysi import (
-    Modelo,
     FuenteTrifasica,
     MaquinaInduccion,
     FuenteConstante,

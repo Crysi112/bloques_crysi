@@ -28,6 +28,7 @@ pub struct Bloque {
     pub ws: Vec<f64>,
     pub dt: f64,
     pub ts: f64,
+    pub t_offset: f64,
     pub t_next_update: f64,
 }
 
@@ -43,6 +44,7 @@ impl Bloque {
         n_state: usize,
         dt: f64,
         ts: f64,
+        t_offset: f64,
     ) -> Self {
         let n_ws = if matches!(op, OpCode::HWSerial) { 16 } else { 0 };
         Self {
@@ -59,7 +61,8 @@ impl Bloque {
             ws: vec![0.0; n_ws],
             dt,
             ts,
-            t_next_update: ts,
+            t_offset,
+            t_next_update: t_offset,
         }
     }
 
@@ -2791,11 +2794,14 @@ impl Bloque {
     /// Discrete update (for discrete-time blocks)
     pub fn update(&mut self, sig: &mut [f64], t: f64, dt: f64) {
         // Check if it's time to update (for multirate)
-        if self.ts > 0.0 && t + 1e-12 < self.t_next_update {
-            return;
-        }
-        if self.ts > 0.0 {
+        if self.ts > 1e-12 {
+            if t < self.t_next_update - 1e-12 {
+                return;
+            }
             self.t_next_update += self.ts;
+            if self.t_next_update < t {
+                self.t_next_update = t + self.ts;
+            }
         }
 
         match self.op {

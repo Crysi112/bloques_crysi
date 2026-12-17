@@ -35,6 +35,9 @@ use bloques_crysi_core::{NativeSimulator, SimConfig, SimulationResult};
 mod hil_vm;
 pub use hil_vm::{compile_model, CompileResult, TunableParam, serialize_cmd_load, serialize_cmd_set_reg, serialize_cmd_ctrl, CTRL_STOP, CTRL_RUN, CTRL_RESET, CTRL_PWM_ENABLE, CTRL_PWM_DISABLE, CTRL_TRIGGER_TRANSIENT};
 
+mod icons;
+pub use icons::{CadIcon, draw_cad_icon};
+
 // ============================================================ CONSTANTES VISUALES (tema oscuro)
 
 const GRID_SPACING: f32 = 20.0;
@@ -740,6 +743,26 @@ impl BlockCategory {
         }
     }
 
+    fn icon(&self) -> CadIcon {
+        match self {
+            BlockCategory::Sources => CadIcon::CategorySources,
+            BlockCategory::Math => CadIcon::CategoryMath,
+            BlockCategory::Nonlinear => CadIcon::CategoryNonlinear,
+            BlockCategory::Continuous => CadIcon::CategoryContinuous,
+            BlockCategory::Discrete => CadIcon::CategoryDiscrete,
+            BlockCategory::Machines => CadIcon::CategoryMachines,
+            BlockCategory::PowerElectronics => CadIcon::CategoryPowerElectronics,
+            BlockCategory::Passive => CadIcon::CategoryPassive,
+            BlockCategory::Control => CadIcon::CategoryControl,
+            BlockCategory::SignalRouting => CadIcon::CategorySignalRouting,
+            BlockCategory::Measurements => CadIcon::CategoryMeasurements,
+            BlockCategory::Protection => CadIcon::CategoryProtection,
+            BlockCategory::EnergyStorage => CadIcon::CategoryEnergyStorage,
+            BlockCategory::Logic => CadIcon::CategoryLogic,
+            BlockCategory::PortsSubsystems => CadIcon::CategorySubsystems,
+        }
+    }
+
     fn blocks(&self) -> Vec<BlockType> {
         match self {
             BlockCategory::Sources => vec![
@@ -855,6 +878,7 @@ pub enum IconKind {
 // ============================================================ PARÁMETROS DE BLOQUE
 
 #[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
+#[serde(default)]
 pub struct BlockParams {
     pub value: f64,
     pub gain: f64,
@@ -883,6 +907,7 @@ pub struct BlockParams {
     pub p: f64,
     pub j: f64,
     pub bm: f64,
+    pub t_friction: f64,
     pub l: f64,
     pub c: f64,
     pub r: f64,
@@ -894,6 +919,9 @@ pub struct BlockParams {
     pub n2: f64,
     pub q_nom: f64,
     pub v_nom: f64,
+    #[serde(alias = "Ts", alias = "sample_time")]
+    pub ts: f64,
+    pub t_offset: f64,
     #[serde(flatten)]
     pub extra: HashMap<String, serde_json::Value>,
 }
@@ -921,11 +949,12 @@ impl BlockParams {
             num: "1".into(),
             den: "1 1".into(),
             rs: 0.0, ls: 0.0, lm: 0.0, lr: 0.0, rr: 0.0,
-            p: 4.0, j: 0.001, bm: 0.0,
+            p: 4.0, j: 0.001, bm: 0.0, t_friction: 0.0,
             l: 1e-3, c: 1e-4, r: 10.0, fsw: 5000.0,
             resistance: 10.0, inductance: 1e-3, capacitance: 1e-4,
             n1: 1.0, n2: 1.0,
             q_nom: 60.0, v_nom: 3.65,
+            ts: 0.0, t_offset: 0.0,
             extra: HashMap::new(),
         }
     }
@@ -1278,7 +1307,7 @@ impl ModelGui {
     }
 
     fn set_dt(&mut self, val: f64) {
-        if val >= 1e-7 {
+        if val >= 1e-9 {
             self.dt = val;
         }
         if self.t_final <= 0.0 {
@@ -1286,7 +1315,7 @@ impl ModelGui {
         }
         let n = ((self.t_final / self.dt).round() as usize)
             .saturating_add(1)
-            .clamp(10, 1_000_000);
+            .clamp(100, 2_000_000);
         self.num_samples = n;
     }
 
@@ -1384,6 +1413,8 @@ pub struct App {
     status: String,
     sim_result: Option<SimResult>,
     sim_job: Option<SimJob>,
+    /// Generación de simulación: cambia el Id del Plot para resetear zoom/bounds viejos.
+    sim_seq: u64,
     clipboard: Option<Block>,
     /// Ventanas de osciloscopio abiertas (una por bloque Scope).
     open_scopes: HashSet<Uuid>,
@@ -1450,6 +1481,7 @@ impl Default for App {
             status: "Example loaded: 1st order closed loop. F5 to simulate.".into(),
             sim_result: None,
             sim_job: None,
+            sim_seq: 0,
             clipboard: None,
             open_scopes: HashSet::new(),
             scope_selected: HashMap::new(),
@@ -1464,7 +1496,8 @@ impl Default for App {
             canvas_size: Vec2::new(1200.0, 800.0),
             cursor_world: None,
             library_search: String::new(),
-            expanded_categories: ALL_CATEGORIES.iter().copied().collect(),
+            // Categories start collapsed by default; state remembered via persistent Id in library_ui
+            expanded_categories: HashSet::new(),
             dragged_from_library: None,
             editing_connection: None,
             conn_label_buf: String::new(),
@@ -1633,6 +1666,9 @@ impl App {
                 Ok(m) => {
                     self.snapshot_forced();
                     self.model = m;
+                    // El N guardado puede ser incoherente con dt (p. ej. dt=1e-7, N=20001
+                    // graficaba cada 1e-4 s). Recalcular muestras desde dt.
+                    self.model.set_dt(self.model.dt);
                     self.selection = Selection::None;
                     self.sim_result = None;
                     self.modified = false;
@@ -1698,6 +1734,10 @@ impl App {
             return;
         }
         
+        // Descarta resultados y buffers de Scope de la simulación anterior.
+        self.sim_result = None;
+        self.sim_seq = self.sim_seq.wrapping_add(1);
+
         // Serialize model to JSON for native simulator
         let model_json = match serde_json::to_string(&self.model) {
             Ok(t) => t,
@@ -1752,9 +1792,10 @@ impl App {
                 // Convert native SimulationResult to GUI SimResult
                 let res = self.convert_native_result(native_result);
                 self.status = format!(
-                    "Simulation OK: {} steps, {} signals (t_final = {} s, {:.1} s real).",
+                    "Simulation OK: {} samples, {} signals (dt = {:.3e} s, t_final = {} s, {:.1} s real).",
                     res.t.len(),
                     res.series.len(),
+                    self.model.dt,
                     self.model.t_final,
                     job.start.elapsed().as_secs_f32()
                 );
@@ -2119,37 +2160,40 @@ impl App {
                     };
                     if filtered.is_empty() { continue; }
 
+                    // Categories start collapsed by default (expanded_categories is empty)
                     let is_expanded = self.expanded_categories.contains(cat);
-                    let title = egui::RichText::new(format!("     {}", cat.label()))
-                    .color(cat.accent())
-                    .strong();
-                    let response = ui.selectable_label(is_expanded, title)
-                        .on_hover_text("Click to expand/collapse");
-                    // Triángulo vectorial en lugar de glifo Unicode.
-                    let painter = ui.painter();
-                    let tri_center = Pos2::new(response.rect.min.x + 8.0, response.rect.center().y);
-                    let sz = 5.0;
-                    let pts = if is_expanded {
-                        vec![
-                            Pos2::new(tri_center.x - sz, tri_center.y - sz * 0.6),
-                            Pos2::new(tri_center.x + sz, tri_center.y - sz * 0.6),
-                            Pos2::new(tri_center.x, tri_center.y + sz * 0.8),
-                        ]
-                    } else {
-                        vec![
-                            Pos2::new(tri_center.x - sz * 0.6, tri_center.y - sz),
-                            Pos2::new(tri_center.x + sz * 0.8, tri_center.y),
-                            Pos2::new(tri_center.x - sz * 0.6, tri_center.y + sz),
-                        ]
-                    };
-                    painter.add(Shape::convex_polygon(pts, cat.accent(), Stroke::new(0.0, Color32::TRANSPARENT)));
-                    if response.clicked() {
-                        if is_expanded {
-                            self.expanded_categories.remove(cat);
-                        } else {
-                            self.expanded_categories.insert(*cat);
-                        }
-                    }
+                    ui.push_id(*cat as i32, |ui| {
+                        ui.horizontal(|ui| {
+                            // Icono y triángulo no interactivos: solo el texto captura el clic.
+                            draw_cad_icon(ui, cat.icon(), 18.0, cat.accent());
+                            let (tri_rect, _) = ui.allocate_exact_size(Vec2::splat(12.0), Sense::hover());
+                            let c = tri_rect.center();
+                            let sz = 4.0;
+                            let pts = if is_expanded {
+                                vec![
+                                    Pos2::new(c.x - sz, c.y - sz * 0.6),
+                                    Pos2::new(c.x + sz, c.y - sz * 0.6),
+                                    Pos2::new(c.x, c.y + sz * 0.8),
+                                ]
+                            } else {
+                                vec![
+                                    Pos2::new(c.x - sz * 0.6, c.y - sz),
+                                    Pos2::new(c.x + sz * 0.8, c.y),
+                                    Pos2::new(c.x - sz * 0.6, c.y + sz),
+                                ]
+                            };
+                            ui.painter().add(Shape::convex_polygon(pts, cat.accent(), Stroke::NONE));
+                            let title = egui::RichText::new(cat.label()).color(cat.accent()).strong();
+                            let resp = ui.add(egui::Label::new(title).sense(Sense::click()));
+                            if resp.clicked() {
+                                if is_expanded {
+                                    self.expanded_categories.remove(cat);
+                                } else {
+                                    self.expanded_categories.insert(*cat);
+                                }
+                            }
+                        });
+                    });
 
                     if is_expanded {
                         ui.add_space(4.0);
@@ -2158,11 +2202,9 @@ impl App {
                                 .num_columns(2)
                                 .spacing([10.0, 8.0])
                                 .show(ui, |ui| {
-                                    for (i, bt) in filtered.iter().enumerate() {
-                                        if i % 2 == 0 && i > 0 { ui.end_row(); }
+                                    for bt in &filtered {
                                         self.library_item(ui, *bt);
-                                    }
-                                });
+                                    }                                });
                         });
                         ui.add_space(6.0);
                     }
@@ -2171,38 +2213,28 @@ impl App {
     }
 
     fn library_item(&mut self, ui: &mut Ui, bt: BlockType) {
-        let (rect, response) = ui.allocate_exact_size(
-            Vec2::new(100.0, 68.0),
+        // Miniatura con la proporción de un bloque del lienzo (80x40).
+        // La tarjeta es el asa de arrastre; la etiqueta va a su derecha.
+        let (icon_rect, response) = ui.allocate_exact_size(
+            Vec2::new(68.0, 40.0),
             Sense::drag(),
         );
-
-        let painter = ui.painter_at(rect);
-        let thumb_rect = Rect::from_min_size(
-            rect.min + Vec2::new(2.0, 2.0),
-            Vec2::new(96.0, 44.0),
-        );
         let accent = bt.category().accent();
-        let fill = if response.hovered() { CARD_HOVER_BG } else { BLOCK_BG };
-        painter.rect_filled(thumb_rect, BLOCK_BORDER_RADIUS, fill);
-        painter.rect_stroke(thumb_rect, BLOCK_BORDER_RADIUS, Stroke::new(1.0, BLOCK_BORDER), StrokeKind::Middle);
-        // Franja de acento de la categoría en la parte superior de la miniatura.
-        let r = BLOCK_BORDER_RADIUS.round() as u8;
-        painter.rect_filled(
-            Rect::from_min_size(thumb_rect.min, Vec2::new(thumb_rect.width(), 3.0)),
-            egui::CornerRadius { nw: r, ne: r, sw: 0, se: 0 },
-            accent,
-        );
-        let icon_rect = thumb_rect.shrink(6.0);
-        let clip_painter = painter.with_clip_rect(thumb_rect);
-        draw_icon(&clip_painter, icon_rect, bt.icon_kind(), 1.0);
+        {
+            let painter = ui.painter();
+            let fill = if response.hovered() { CARD_HOVER_BG } else { BLOCK_BG };
+            painter.rect_filled(icon_rect, BLOCK_BORDER_RADIUS, fill);
+            painter.rect_stroke(icon_rect, BLOCK_BORDER_RADIUS, Stroke::new(1.0, BLOCK_BORDER), StrokeKind::Middle);
+            let r = BLOCK_BORDER_RADIUS.round() as u8;
+            painter.rect_filled(
+                Rect::from_min_size(icon_rect.min, Vec2::new(icon_rect.width(), 3.0)),
+                egui::CornerRadius { nw: r, ne: r, sw: 0, se: 0 },
+                accent,
+            );
+            draw_icon(&painter.with_clip_rect(icon_rect), icon_rect.shrink(3.0), bt.icon_kind(), 1.0);
+        }
 
-        painter.text(
-            Pos2::new(rect.center().x, thumb_rect.bottom() + 10.0),
-            Align2::CENTER_TOP,
-            bt.label(),
-            FontId::proportional(9.5),
-            TEXT_MUTED,
-        );
+        ui.label(egui::RichText::new(bt.label()).size(9.5).color(TEXT_MUTED));
 
         if response.drag_started() {
             self.dragged_from_library = Some(bt);
@@ -2219,7 +2251,7 @@ impl App {
             }
             self.dragged_from_library = None;
         }
-        if response.hovered() {
+        if response.hovered() && !response.dragged() {
             ui.output_mut(|o| o.cursor_icon = egui::CursorIcon::Grab);
         }
 
@@ -2903,6 +2935,7 @@ DragState::ResizeHandle { id, handle } => {
     }
 
     fn plot_ui(&mut self, ui: &mut Ui, scope: Option<Uuid>) {
+        let sim_seq = self.sim_seq;
         let App { sim_result, scope_selected, .. } = self;
         let Some(res) = sim_result.as_ref() else { return };
 
@@ -2970,24 +3003,34 @@ DragState::ResizeHandle { id, handle } => {
                     }
                 });
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                ui.label(egui::RichText::new(format!("{} samples", res.t.len())).small().color(TEXT_MUTED));
+                let sample_dt = res.t.windows(2).next().map(|w| w[1] - w[0]).unwrap_or(0.0);
+                ui.label(egui::RichText::new(format!("{} samples · Δt {:.3e} s", res.t.len(), sample_dt)).small().color(TEXT_MUTED));
             });
         });
         ui.add_space(4.0);
 
-        Plot::new(("scope_plot", scope))
+        Plot::new(("scope_plot", scope, sim_seq))
             .legend(egui_plot::Legend::default())
             .show(ui, |plot_ui: &mut PlotUi| {
+                let bounds = plot_ui.plot_bounds();
+                let (x_min, x_max) = (bounds.min()[0], bounds.max()[0]);
                 for (name, y) in &res.series {
                     let disp = display_name(name);
                     if !selected.is_empty() && !selected.contains(&disp) { continue; }
                     let n = res.t.len().min(y.len());
-                    let points: PlotPoints = if n > 10_000 {
-                        let step = (n / 2000).max(1);
-                        let mut pts: Vec<[f64; 2]> = Vec::with_capacity((n / step) * 2 + 2);
-                        let mut i = 0usize;
-                        while i < n {
-                            let end = (i + step).min(n);
+                    let t = &res.t[..n];
+                    // Decimar solo la ventana visible: al hacer zoom se ven las
+                    // muestras reales (2e-6 s) y no buckets de todo el rango.
+                    let lo = t.partition_point(|&x| x < x_min).saturating_sub(1);
+                    let hi = t.partition_point(|&x| x <= x_max).min(n);
+                    let visible = hi.saturating_sub(lo);
+                    if visible == 0 { continue; }
+                    let points: PlotPoints = if visible > 10_000 {
+                        let step = (visible / 2000).max(1);
+                        let mut pts: Vec<[f64; 2]> = Vec::with_capacity((visible / step) * 2 + 2);
+                        let mut i = lo;
+                        while i < hi {
+                            let end = (i + step).min(hi);
                             // conservar pico min/max del bucket
                             let mut min_idx = i;
                             let mut max_idx = i;
@@ -2996,20 +3039,19 @@ DragState::ResizeHandle { id, handle } => {
                                 if y[j] > y[max_idx] { max_idx = j; }
                             }
                             if min_idx <= max_idx {
-                                pts.push([res.t[min_idx], y[min_idx]]);
+                                pts.push([t[min_idx], y[min_idx]]);
                                 if max_idx != min_idx {
-                                    pts.push([res.t[max_idx], y[max_idx]]);
+                                    pts.push([t[max_idx], y[max_idx]]);
                                 }
                             } else {
-                                pts.push([res.t[max_idx], y[max_idx]]);
-                                pts.push([res.t[min_idx], y[min_idx]]);
+                                pts.push([t[max_idx], y[max_idx]]);
+                                pts.push([t[min_idx], y[min_idx]]);
                             }
                             i = end;
                         }
                         pts.into()
                     } else {
-                        let step = (n / 2000).max(1);
-                        (0..n).step_by(step).map(|i| [res.t[i], y[i]]).collect()
+                        (lo..hi).map(|i| [t[i], y[i]]).collect()
                     };
                     plot_ui.line(Line::new(disp, points));
                 }
@@ -3188,6 +3230,7 @@ DragState::ResizeHandle { id, handle } => {
                         param_row!("Laf:", &mut block.params.lr);
                         param_row!("J:", &mut block.params.j);
                         param_row!("Bm:", &mut block.params.bm);
+                        param_row!("T_f:", &mut block.params.t_friction);
                     }
                     BlockType::SyncMachine => {
                         param_row!("Rs:", &mut block.params.rs);
@@ -3206,6 +3249,7 @@ DragState::ResizeHandle { id, handle } => {
                         param_row!("P:", &mut block.params.p);
                         param_row!("J:", &mut block.params.j);
                         param_row!("Bm:", &mut block.params.bm);
+                        param_row!("T_f:", &mut block.params.t_friction);
                     }
                     BlockType::PMSM => {
                         param_row!("Rs:", &mut block.params.rs);
@@ -4005,8 +4049,10 @@ impl eframe::App for App {
                         ui.horizontal(|ui| {
                             ui.label("Paso dt");
                             let mut dt = self.model.dt;
-                            if ui.add(egui::DragValue::new(&mut dt).speed(1e-6).range(1e-7..=1.0)
+                            let speed = self.model.dt.max(1e-9) * 0.05;
+                            if ui.add(egui::DragValue::new(&mut dt).speed(speed).range(1e-9..=1.0)
                                 .custom_formatter(|v, _| format!("{:.3e}", v))).changed() {
+                                // set_dt también recalcula num_samples para el nuevo paso.
                                 self.model.set_dt(dt);
                             }
                             ui.label(egui::RichText::new(format!("{:.3e} s", self.model.dt)).small().color(TEXT_MUTED));
@@ -4034,12 +4080,12 @@ impl eframe::App for App {
                                 result.exec_us, result.exec_us * 100.0 / result.cpu_load_pct.max(0.01), result.cpu_load_pct))
                                 .color(load_color).monospace());
                             ui.separator();
-                            if ui.add(egui::Button::new("📡 HIL Live").fill(ACCENT)).clicked() {
+                            if ui.add(egui::Button::new("HIL Live").fill(ACCENT)).clicked() {
                                 self.show_hil_window = true;
                             }
                             ui.separator();
                         } else {
-                            if ui.add(egui::Button::new("⚡ Cargar en HIL").fill(Color32::from_rgb(80, 160, 255))).clicked() {
+                            if ui.add(egui::Button::new("Cargar en HIL").fill(Color32::from_rgb(80, 160, 255))).clicked() {
                                 self.hil_compile_and_load();
                             }
                             ui.separator();
@@ -4880,6 +4926,8 @@ fn main() -> eframe::Result<()> {
                 if let Ok(txt) = std::fs::read_to_string(&path) {
                     if let Ok(m) = serde_json::from_str::<ModelGui>(&txt) {
                         app.model = m;
+                        // Sincroniza N con dt para no graficar con un stride obsoleto.
+                        app.model.set_dt(app.model.dt);
                         app.file_path = Some(path);
                         app.status = format!("Opened: {}", app.file_path.as_ref().unwrap().display());
                         app.fit_view();

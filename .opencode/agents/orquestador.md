@@ -1,7 +1,7 @@
 ﻿---
 description: Coordina al equipo minimizando llamadas y tokens entre agentes.
 mode: primary
-model: nim/nvidia/nemotron-3-ultra-550b-a55b
+model: auto/auto-cascade
 permission:
   edit: deny
   bash: deny

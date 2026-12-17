@@ -7,9 +7,11 @@ use thiserror::Error;
 pub mod blocks;
 pub mod model;
 pub mod mna;
+pub mod mna_netlist;
 pub mod solver;
 pub mod native_sim;
 pub mod compiled_graph;
+pub mod codegen_hil;
 
 use blocks::*;
 use model::*;
@@ -22,6 +24,8 @@ pub use blocks::Bloque;
 pub use model::Modelo;
 pub use solver::{AlgebraicSolver, IntegrationMethod, StateVector, integrate_euler, integrate_rk4};
 pub use compiled_graph::{CompiledGraph, ExecPhase, ExecStep, PwmEvent, detect_pwm_events};
+pub use mna_netlist::{MnaRuntime, compile_from_json, is_mna_block, validate_runtime, MNA_BLOCKS};
+pub use codegen_hil::{HilConfig, HilTarget, generate_hil_model, generate_c_code, HilModel, MemoryLayout};
 
 /// Opcode constants matching the C implementation
 #[repr(i32)]
@@ -714,6 +718,8 @@ pub enum SimError {
     InvalidParameter(String),
     #[error("Convergence failed")]
     ConvergenceFailed,
+    #[error("MNA error: {0}")]
+    MnaError(String),
 }
 
 /// Result type for simulation operations

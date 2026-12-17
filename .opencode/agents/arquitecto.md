@@ -1,7 +1,7 @@
 ﻿---
 description: Diagnostica causa raíz y diseña planes mínimos de intervención.
 mode: subagent
-model: nim/nvidia/nemotron-3-ultra-550b-a55b
+model: auto/auto-cascade
 permission:
   edit: deny
   bash: deny

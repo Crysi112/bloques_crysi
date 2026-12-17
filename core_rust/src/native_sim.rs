@@ -6,7 +6,7 @@
 //! - Direct memory access to results (Arc<SimulationResult>)
 //! - Adaptive solvers (RK45) with NaN/Inf detection
 
-use crate::{Bloque, Modelo, OpCode, CompiledGraph, SimError, SimResult, solver::{integrate_euler, integrate_rk4, integrate_trapezoidal, integrate_rk45, check_finite, SolverConfig, IntegrationMethod}};
+use crate::{Bloque, Modelo, OpCode, CompiledGraph, SimError, SimResult, mna_netlist::{MnaRuntime, compile_from_json, is_mna_block, validate_runtime}, solver::{integrate_euler, integrate_rk4, integrate_trapezoidal, integrate_rk45, check_finite, SolverConfig, IntegrationMethod}};
 use std::collections::HashMap;
 use std::sync::{Arc, atomic::{AtomicUsize, AtomicBool, Ordering}};
 use std::thread;
@@ -81,6 +81,8 @@ pub struct NativeSimulator {
     config: SimConfig,
     control: Arc<SimControl>,
     flat_states: Vec<f64>, // Pre-allocated flat state array for cache efficiency
+    // Electrical networks extracted from Power-port connections.
+    mna: Vec<MnaRuntime>,
 }
 
 impl NativeSimulator {
@@ -102,17 +104,49 @@ impl NativeSimulator {
         );
         
         let scope_indices = Self::build_model_from_json(&mut modelo, &model)?;
+
+        // SimConfig is authoritative: never inherit dt/t_final from the serialized
+        // model JSON (it may carry stale values such as 1e-4). num_samples is
+        // likewise taken from config in run().
+        modelo.t_fin = config.t_final;
+        modelo.dt = config.dt;
         
         // Build compiled graph for topological execution order and flat state array
-        let graph = CompiledGraph::from_model(&mut modelo)
+        let mut graph = CompiledGraph::from_model(&mut modelo)
             .map_err(|e| SimError::InvalidParameter(format!("Graph compilation failed: {}", e)))?;
-        
+
+        // Extract the electrical network from Power-port connections.
+        let mna = compile_from_json(model_json, &modelo, config.method)
+            .map_err(|e| SimError::MnaError(format!("MNA netlist compilation failed: {}", e)))?;
+        for rt in &mna {
+            validate_runtime(rt)
+                .map_err(|e| SimError::MnaError(format!("MNA validation failed: {}", e)))?;
+        }
+
+        // MNA components are solved by the electrical network, not by the signal
+        // graph. Remove them from every signal execution phase so they cannot
+        // integrate duplicate state or overwrite measured signals.
+        let mna_idx: Vec<usize> = modelo
+            .bloques
+            .iter()
+            .enumerate()
+            .filter(|(_, b)| matches!(b.op, OpCode::Resistencia | OpCode::Inductor | OpCode::Capacitor | OpCode::Diodo | OpCode::Interruptor | OpCode::VCVS | OpCode::VCCS))
+            .map(|(i, _)| i)
+            .collect();
+        let keep = |v: &mut Vec<usize>| v.retain(|i| !mna_idx.contains(i));
+        keep(&mut graph.init_steps);
+        keep(&mut graph.static_eval_steps);
+        keep(&mut graph.deriv_steps);
+        keep(&mut graph.update_steps);
+        keep(&mut graph.out_steps);
+        keep(&mut graph.continuous_blocks);
+
         // Pre-allocate flat state array
         let flat_states = vec![0.0; graph.n_states];
-        
+
         let n_steps = (config.t_final / config.dt).ceil() as usize;
         let control = Arc::new(SimControl::new(n_steps));
-        
+
         Ok(Self {
             modelo,
             graph,
@@ -120,6 +154,7 @@ impl NativeSimulator {
             config,
             control,
             flat_states,
+            mna,
         })
     }
     
@@ -191,8 +226,19 @@ impl NativeSimulator {
             
             // Create block based on type
             let (op, n_in, n_out, n_state, param_vec) = Self::block_type_to_rust(block_type, &params)?;
-            
-            
+            let num_field = |keys: &[&str]| -> Option<f64> {
+                for key in keys {
+                    if let Some(v) = params.get(*key).and_then(|v| v.as_f64()) {
+                        return Some(v);
+                    }
+                    if let Some(v) = block.get(*key).and_then(|v| v.as_f64()) {
+                        return Some(v);
+                    }
+                }
+                None
+            };
+            let ts = num_field(&["Ts", "ts", "sample_time"]).unwrap_or(0.0);
+            let t_offset = num_field(&["t_offset"]).unwrap_or(0.0);
             
             // Pre-allocate in_idx/out_idx with correct size to avoid index out of bounds
             let mut bloque = Bloque::new(
@@ -205,7 +251,8 @@ impl NativeSimulator {
                 param_vec,
                 n_state,
                 modelo.dt,
-                0.0, // ts
+                ts,
+                t_offset,
             );
             
             // Assign signal indices for inputs/outputs
@@ -239,13 +286,13 @@ impl NativeSimulator {
             
             let from_idx = block_id_to_idx.get(from_block).ok_or_else(|| SimError::InvalidParameter(format!("From block '{}' not found", from_block)))?;
             let to_idx = block_id_to_idx.get(to_block).ok_or_else(|| SimError::InvalidParameter(format!("To block '{}' not found", to_block)))?;
-            
+
             // Try to get port as UUID (GUI format) first, then as number (legacy/test format)
             let from_port_val = conn.get("from_port").or_else(|| conn.get("de"))
                 .ok_or_else(|| SimError::InvalidParameter("Connection missing 'from_port'".into()))?;
             let to_port_val = conn.get("to_port").or_else(|| conn.get("a"))
                 .ok_or_else(|| SimError::InvalidParameter("Connection missing 'to_port'".into()))?;
-            
+
             // Determine port index for from_block and track format
             let (from_port_idx, from_is_gui) = if let Some(port_uuid) = from_port_val.as_str() {
                 // GUI format: UUID string
@@ -258,7 +305,7 @@ impl NativeSimulator {
             } else {
                 return Err(SimError::InvalidParameter("Connection 'from_port' must be string (UUID) or number".into()));
             };
-            
+
             // Determine port index for to_block and track format
             let (to_port_idx, to_is_gui) = if let Some(port_uuid) = to_port_val.as_str() {
                 // GUI format: UUID string
@@ -271,6 +318,25 @@ impl NativeSimulator {
             } else {
                 return Err(SimError::InvalidParameter("Connection 'to_port' must be string (UUID) or number".into()));
             };
+
+            // Power ports of electrical components (and Ground connections) are solved
+            // by the MNA netlist, not by the signal graph. Signal ports on MNA blocks
+            // (e.g., CurrentMeasurement.y -> Scope, PWM -> MOSFET.G) are still wired.
+            let from_type = blocks[*from_idx].get("block_type").and_then(|v| v.as_str()).unwrap_or("");
+            let to_type = blocks[*to_idx].get("block_type").and_then(|v| v.as_str()).unwrap_or("");
+            if is_mna_block(from_type) || is_mna_block(to_type) {
+                let port_is_power = |bi: usize, pi: usize| -> bool {
+                    blocks[bi].get("ports").and_then(|v| v.as_array())
+                        .and_then(|a| a.get(pi))
+                        .and_then(|p| p.get("port_type"))
+                        .and_then(|v| v.as_str()) == Some("Power")
+                };
+                // Only skip if BOTH ports are Power (electrical connection).
+                // Signal ports on MNA blocks (e.g., PWM->MOSFET.G) must still be wired.
+                if port_is_power(*from_idx, from_port_idx) && port_is_power(*to_idx, to_port_idx) {
+                    continue;
+                }
+            }
             
             // Convert GUI port index to block port index (only for GUI format)
             // GUI ports array includes both inputs and outputs; block only has separate in_idx/out_idx
@@ -779,6 +845,19 @@ impl NativeSimulator {
                 );
                 Ok((OpCode::Transformador, 2, 2, 0, vec![n1, n2, lm, r1, r2]))
             }
+            "MOSFET" => {
+                let ron = get_f64(params, "ron", 0.01).max(get_f64(params, "Ron", 0.01));
+                let roff = get_f64(params, "roff", 1e6).max(get_f64(params, "Roff", 1e6));
+                // OpCode::Interruptor = 40, 3 inputs (D, S, G), 1 output (I), 0 states
+                Ok((OpCode::Interruptor, 3, 1, 0, vec![ron, roff]))
+            }
+            "Diode" => {
+                let vf = get_f64(params, "vf", 0.7).max(get_f64(params, "Vf", 0.7));
+                let ron = get_f64(params, "ron", 0.01).max(get_f64(params, "Ron", 0.01));
+                let roff = get_f64(params, "roff", 1e6).max(get_f64(params, "Roff", 1e6));
+                // OpCode::Diodo = 41, 2 inputs (A, K), 1 output (I), 0 states
+                Ok((OpCode::Diodo, 2, 1, 0, vec![vf, ron, roff]))
+            }
             
             // Passive components
             "Resistor" => {
@@ -936,6 +1015,127 @@ impl NativeSimulator {
         }
     }
 
+    /// Execute MNA systems and write their measurements back to the signal graph.
+    fn execute_mna_step(&mut self, dt: f64) -> SimResult<()> {
+        for rt in &mut self.mna {
+            // Reuse the tested MNABlock solver through a lightweight synthetic
+            // block: in_idx points at the real signal indices (source values and
+            // gate drives), state holds the MNA unknowns.
+            let in_idx: Vec<i64> = rt.input_sigs.iter().map(|&s| s as i64).collect();
+            let mut tmp = Bloque::new(
+                OpCode::MNA,
+                in_idx.len(),
+                in_idx,
+                0,
+                Vec::new(),
+                0,
+                Vec::new(),
+                rt.block.nx,
+                dt,
+                0.0,
+                0.0,
+            );
+            tmp.state = rt.state.clone();
+
+            rt.block.update(&mut self.modelo, &mut tmp);
+            rt.state = tmp.state;
+
+            for &(sig, n1, n2) in &rt.voltage_outputs {
+                let v = rt.state.get(n1).copied().unwrap_or(0.0)
+                    - rt.state.get(n2).copied().unwrap_or(0.0);
+                if sig < self.modelo.sig.len() {
+                    self.modelo.sig[sig] = v;
+                }
+            }
+            for &(sig, idx) in &rt.current_outputs {
+                let i = rt.state.get(idx).copied().unwrap_or(0.0);
+                if sig < self.modelo.sig.len() {
+                    self.modelo.sig[sig] = i;
+                }
+            }
+            if std::env::var("MNA_DEBUG").is_ok() {
+                let k = (self.modelo.t / dt) as i64;
+                if k % 1000 == 0 {
+                    eprintln!("t={:.4e} state={:?} sigs={:?}", self.modelo.t, rt.state,
+                        rt.input_sigs.iter().map(|&s| self.modelo.sig.get(s).copied().unwrap_or(f64::NAN)).collect::<Vec<_>>());
+                }
+            }
+        }
+        Ok(())
+    }
+
+
+    /// Execute one simulation step with both signal graph and MNA
+    fn execute_step_with_mna(&mut self, solver_config: &SolverConfig, method: IntegrationMethod, dt: f64) -> SimResult<()> {
+        let t = self.modelo.t;
+        
+        // Phase 1: StaticEval for signal blocks (provides control signals to MNA)
+        for &idx in &self.graph.static_eval_steps {
+            self.modelo.bloques[idx].eval_estatico(&mut self.modelo.sig, t, dt);
+        }
+        
+        // Phase 2: Execute MNA (reads control signals, writes measurements)
+        self.execute_mna_step(dt)?;
+        
+        // Phase 3: Update phase (discrete blocks)
+        for &idx in &self.graph.update_steps {
+            self.modelo.bloques[idx].update(&mut self.modelo.sig, t, dt);
+        }
+        
+        // Phase 4: Deriv/Integration phase (continuous blocks)
+        if !self.graph.continuous_blocks.is_empty() {
+            let mut state_idx = 0;
+            let mut block_state_idx = Vec::new();
+            for &idx in &self.graph.continuous_blocks {
+                let bloque = &self.modelo.bloques[idx];
+                self.modelo.int_x[state_idx..state_idx + bloque.n_state].copy_from_slice(&bloque.state);
+                block_state_idx.push((state_idx, bloque.n_state, idx));
+                state_idx += bloque.n_state;
+            }
+            
+            let bloques = &mut self.modelo.bloques;
+            let sig = &mut self.modelo.sig;
+            let int_x = &mut self.modelo.int_x;
+            let int_dx = &mut self.modelo.int_dx;
+            
+            match method {
+                IntegrationMethod::Euler => {
+                    integrate_euler(bloques, sig, t, dt, int_x, int_dx, &block_state_idx);
+                }
+                IntegrationMethod::RK4 => {
+                    integrate_rk4(bloques, sig, t, dt, int_x, &block_state_idx);
+                }
+                IntegrationMethod::Trapezoidal => {
+                    integrate_trapezoidal(bloques, sig, t, dt, int_x, &block_state_idx);
+                }
+                IntegrationMethod::RK45 => {
+                    let mut accepted = false;
+                    let mut local_dt = dt;
+                    while !accepted {
+                        let (ok, new_dt) = integrate_rk45(bloques, sig, t, local_dt, int_x, solver_config, &block_state_idx)?;
+                        if ok { accepted = true; } else { local_dt = new_dt; }
+                    }
+                }
+            }
+            
+            state_idx = 0;
+            for &idx in &self.graph.continuous_blocks {
+                let bloque = &mut self.modelo.bloques[idx];
+                bloque.state.copy_from_slice(&self.modelo.int_x[state_idx..state_idx + bloque.n_state]);
+                state_idx += bloque.n_state;
+            }
+        }
+        
+        // Phase 5: Out phase (in exec_order)
+        for &idx in &self.graph.out_steps {
+            let bloque = &mut self.modelo.bloques[idx];
+            let state_copy = bloque.state.clone();
+            bloque.out(&mut self.modelo.sig, t, dt, &state_copy);
+        }
+        
+        Ok(())
+    }
+
     /// Run simulation and return results using compiled graph execution
     pub fn run(&mut self) -> Arc<SimulationResult> {
         let n_steps = (self.config.t_final / self.config.dt).ceil() as usize;
@@ -948,6 +1148,11 @@ impl NativeSimulator {
         let mut scope_buffers: Vec<Vec<f64>> = self.scope_indices.iter()
             .map(|_| Vec::with_capacity(record_steps))
             .collect();
+        let mut time_buffer: Vec<f64> = Vec::with_capacity(record_steps);
+        // Stride so the recorded time axis matches the actual solver step (dt).
+        // Se redondea n_steps/N (no ceil con N-1): con N≈n_steps eso daba
+        // stride 2 y duplicaba el dt aparente (500k muestras para 2e-6).
+        let record_every = ((n_steps as f64 / record_steps.max(1) as f64).round() as usize).max(1);
         
         // Initialize simulation (run Init phase on all blocks in exec_order)
         for &idx in &self.graph.init_steps {
@@ -974,6 +1179,7 @@ impl NativeSimulator {
                     scope_buffers[buf_idx].push(0.0);
                 }
             }
+            time_buffer.push(self.modelo.t);
         }
         
         // Solver config for adaptive methods
@@ -1017,8 +1223,8 @@ impl NativeSimulator {
                         self.modelo.dt = sub_dt;
                         self.modelo.t = t_sub;
                         
-                        // Execute one step using compiled graph
-                        if let Err(_) = self.execute_step(&solver_config, method) {
+                        // Execute one step using compiled graph (signal + MNA)
+                        if let Err(_) = self.execute_step_with_mna(&solver_config, method, sub_dt) {
                             break;
                         }
                         step_successful = true;
@@ -1034,7 +1240,7 @@ impl NativeSimulator {
                     sub_dt = step_end_t - t_sub;
                     self.modelo.dt = sub_dt;
                     self.modelo.t = t_sub;
-                    if let Err(_) = self.execute_step(&solver_config, method) {
+                    if let Err(_) = self.execute_step_with_mna(&solver_config, method, sub_dt) {
                         break;
                     }
                     step_successful = true;
@@ -1047,7 +1253,7 @@ impl NativeSimulator {
                 // No PWM events - single step
                 self.modelo.dt = dt;
                 self.modelo.t += dt;  // Advance time for this step
-                if let Err(_) = self.execute_step(&solver_config, method) {
+                if let Err(_) = self.execute_step_with_mna(&solver_config, method, dt) {
                     break;
                 }
                 step_successful = true;
@@ -1070,21 +1276,19 @@ impl NativeSimulator {
             
             // Record at specified intervals
             if self.config.record_scopes {
-                let record_every = (n_steps as f64 / record_steps as f64).max(1.0) as usize;
-                if step % record_every == 0 || step == n_steps - 1 {
+                if (step + 1) % record_every == 0 || step == n_steps - 1 {
                     for (buf_idx, (_, sig_idx)) in self.scope_indices.iter().enumerate() {
                         if *sig_idx < self.modelo.sig.len() {
                             scope_buffers[buf_idx].push(self.modelo.sig[*sig_idx]);
                         }
                     }
+                    time_buffer.push(self.modelo.t);
                 }
             }
         }
         
-        // Build time vector
-        let time: Vec<f64> = (0..record_steps)
-            .map(|i| i as f64 * self.config.t_final / (record_steps - 1).max(1) as f64)
-            .collect();
+        // Time vector from the actual recorded simulation times.
+        let time: Vec<f64> = time_buffer;
         
         // Build signals map
         let mut signals = HashMap::new();
