@@ -546,6 +546,10 @@ def crear_proteccion(codigo_ansi: str, nombre: str, **kwargs) -> Bloque:
         return Rele81(nombre, f_pickup=kwargs.get("f_pickup", 49.0 if modo == "U" else 51.0),
                       modo=modo, t_retardo=kwargs.get("t_retardo", 0.1))
 
+    elif cod.startswith("24"):
+        return Rele24(nombre, v_f_ratio_pickup=kwargs.get("v_f_ratio_pickup", 1.10),
+                      t_retardo=kwargs.get("t_retardo", 2.0))
+
     elif cod.startswith("87"):
         sufijo = cod[2:] or "T"
         return Rele87(nombre, I_min=kwargs.get("I_min", 0.2),
@@ -583,7 +587,10 @@ def crear_proteccion(codigo_ansi: str, nombre: str, **kwargs) -> Bloque:
         return Rele25(nombre)
 
     elif cod.startswith("49"):
-        return Rele49(nombre, I_nominal=kwargs.get("I_nominal", 100.0))
+        return Rele49(nombre, I_nominal=kwargs.get("I_nominal", 100.0),
+                      tau_segundos=kwargs.get("tau_segundos", 600.0),
+                      alarma_pct=kwargs.get("alarma_pct", 90.0),
+                      disparo_pct=kwargs.get("disparo_pct", 100.0))
 
     elif cod.startswith("46"):
         return Rele46(nombre, I2_pickup=kwargs.get("I2_pickup", kwargs.get("I_pickup", 10.0)),
