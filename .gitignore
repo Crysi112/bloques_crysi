@@ -25,3 +25,18 @@ __pycache__/
 *.dll
 *.o
 .venv/
+
+# Build artifacts & scratch files
+graphify-out/
+rustup-init.exe
+gui_error.log
+opencode.json
+pyproject-CRYSI-safeBackup-*.toml
+src/bloques_crysi/_core.pyd.bak
+Vout.eps
+clean_test.py
+/test_*.py
+/tesis_*.py
+/rigol_dho802_boost_*.csv
+gui/modelo_mija_cd_*.json
+gui/resultados_*.json
